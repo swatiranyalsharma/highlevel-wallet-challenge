@@ -1,0 +1,84 @@
+import type { Request } from 'express';
+import { ValidationError } from '../errors';
+import type { ListTransactionsQuery, SortBy, SortOrder } from '../../types';
+
+/** Accepts a positive integer wallet id and rejects anything else. */
+export function parseWalletId(input: unknown): string {
+  const value = Array.isArray(input) ? input[0] : input;
+  const raw = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : '';
+  if (!/^[1-9]\d*$/.test(raw)) throw new ValidationError('Invalid wallet id');
+  return raw;
+}
+
+/** Reads skip, limit, sortBy, and order, applying defaults and the sort whitelist. */
+export function parseListQuery(query: Request['query']): ListTransactionsQuery {
+  return {
+    walletId: parseWalletId(query.walletId),
+    skip: parseBoundedInt(query.skip, 0, 'skip'),
+    limit: parseLimit(query.limit),
+    sortBy: parseSortBy(query.sortBy),
+    order: parseOrder(query.order),
+  };
+}
+
+/** Requires a trimmed name of 1 to 100 characters. */
+export function parseName(input: unknown): string {
+  if (typeof input !== 'string') throw new ValidationError('name is required');
+  const name = input.trim();
+  if (name.length < 1 || name.length > 100) {
+    throw new ValidationError('name must be 1–100 characters');
+  }
+  return name;
+}
+
+/** Requires a trimmed description of 1 to 255 characters. */
+export function parseDescription(input: unknown): string {
+  if (typeof input !== 'string') throw new ValidationError('description is required');
+  const description = input.trim();
+  if (description.length < 1 || description.length > 255) {
+    throw new ValidationError('description must be 1–255 characters');
+  }
+  return description;
+}
+
+/** Uses the first value when Express gives a repeated query parameter. */
+function first(value: unknown): unknown {
+  return Array.isArray(value) ? value[0] : value;
+}
+
+/** Parses a non-negative integer, or returns the fallback when the field is omitted. */
+function parseBoundedInt(input: unknown, fallback: number, field: string): number {
+  const value = first(input);
+  if (value === undefined || value === '') return fallback;
+  if (typeof value !== 'string' || !/^\d+$/.test(value)) {
+    throw new ValidationError(`Invalid ${field}`);
+  }
+  const parsed = Number(value);
+  if (!Number.isSafeInteger(parsed)) throw new ValidationError(`Invalid ${field}`);
+  return parsed;
+}
+
+/** Defaults limit to 10 and caps it at 100. */
+function parseLimit(input: unknown): number {
+  const limit = parseBoundedInt(input, 10, 'limit');
+  if (limit < 1) throw new ValidationError('limit must be at least 1');
+  return Math.min(limit, 100);
+}
+
+/** Allows only date or amount. Defaults to date. */
+function parseSortBy(input: unknown): SortBy {
+  const value = first(input);
+  if (value === undefined || value === '') return 'date';
+  if (value === 'date' || value === 'amount') return value;
+  throw new ValidationError('sortBy must be date or amount');
+}
+
+/** Allows only ASC or DESC. Defaults to DESC. */
+function parseOrder(input: unknown): SortOrder {
+  const value = first(input);
+  if (value === undefined || value === '') return 'DESC';
+  if (typeof value !== 'string') throw new ValidationError('order must be ASC or DESC');
+  const upper = value.toUpperCase();
+  if (upper === 'ASC' || upper === 'DESC') return upper;
+  throw new ValidationError('order must be ASC or DESC');
+}

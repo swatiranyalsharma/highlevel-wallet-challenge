@@ -1,0 +1,208 @@
+const errorSchema = {
+  type: 'object',
+  required: ['error'],
+  properties: {
+    error: { type: 'string' },
+  },
+} as const;
+
+const money = {
+  oneOf: [
+    { type: 'number' },
+    { type: 'string', pattern: '^-?\\d+(\\.\\d{1,4})?$' },
+  ],
+  example: '10.5000',
+} as const;
+
+const walletId = {
+  type: 'string',
+  pattern: '^[1-9]\\d*$',
+  description: 'Positive integer wallet id.',
+  example: '1',
+} as const;
+
+export const openApiSpec = {
+  openapi: '3.0.3',
+  info: {
+    title: 'Wallet API',
+    version: '1.0.0',
+    description: 'Setup a wallet, record credits and debits, and list or export transactions. Amounts use at most 4 decimal places.',
+  },
+  servers: [{ url: 'http://localhost:3000' }],
+  tags: [
+    { name: 'Wallet' },
+    { name: 'Transactions' },
+  ],
+  paths: {
+    '/setup': {
+      post: {
+        tags: ['Wallet'],
+        summary: 'Create a wallet',
+        description: 'Inserts the wallet and a Setup credit in one database transaction. An omitted balance defaults to 0.',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['name'],
+                properties: {
+                  name: { type: 'string', minLength: 1, maxLength: 100, example: 'Ada' },
+                  balance: { ...money, description: 'Optional. Must be >= 0. Defaults to 0.' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Wallet created',
+            content: {
+              'application/json': {
+                schema: { $ref: '#/components/schemas/SetupResponse' },
+              },
+            },
+          },
+          '400': { description: 'Invalid name or balance', content: { 'application/json': { schema: errorSchema } } },
+        },
+      },
+    },
+    '/transact/{walletId}': {
+      post: {
+        tags: ['Wallet'],
+        summary: 'Credit or debit a wallet',
+        description: 'A positive amount is a credit. A negative amount is a debit. Zero is rejected. The wallet row is locked for the update.',
+        parameters: [{ name: 'walletId', in: 'path', required: true, schema: walletId }],
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                required: ['amount', 'description'],
+                properties: {
+                  amount: { ...money, description: 'Positive credits, negative debits. Must not be 0.' },
+                  description: { type: 'string', minLength: 1, maxLength: 255, example: 'Coffee' },
+                },
+              },
+            },
+          },
+        },
+        responses: {
+          '200': {
+            description: 'Transaction recorded',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/TransactResponse' } } },
+          },
+          '400': { description: 'Invalid wallet id, amount, or description', content: { 'application/json': { schema: errorSchema } } },
+          '404': { description: 'Wallet not found', content: { 'application/json': { schema: errorSchema } } },
+          '422': { description: 'Insufficient balance', content: { 'application/json': { schema: errorSchema } } },
+        },
+      },
+    },
+    '/wallet/{id}': {
+      get: {
+        tags: ['Wallet'],
+        summary: 'Get wallet details',
+        parameters: [{ name: 'id', in: 'path', required: true, schema: walletId }],
+        responses: {
+          '200': {
+            description: 'Wallet',
+            content: { 'application/json': { schema: { $ref: '#/components/schemas/Wallet' } } },
+          },
+          '400': { description: 'Invalid wallet id', content: { 'application/json': { schema: errorSchema } } },
+          '404': { description: 'Wallet not found', content: { 'application/json': { schema: errorSchema } } },
+        },
+      },
+    },
+    '/transactions': {
+      get: {
+        tags: ['Transactions'],
+        summary: 'List transactions',
+        description: 'Returns one page. X-Total-Count is the full count for the wallet. sortBy=date orders by created_at. Results are tie-broken by id descending.',
+        parameters: [
+          { name: 'walletId', in: 'query', required: true, schema: walletId },
+          { name: 'skip', in: 'query', schema: { type: 'integer', minimum: 0, default: 0 } },
+          { name: 'limit', in: 'query', schema: { type: 'integer', minimum: 1, maximum: 100, default: 10 } },
+          { name: 'sortBy', in: 'query', schema: { type: 'string', enum: ['date', 'amount'], default: 'date' } },
+          { name: 'order', in: 'query', schema: { type: 'string', enum: ['ASC', 'DESC'], default: 'DESC' } },
+        ],
+        responses: {
+          '200': {
+            description: 'Transaction page',
+            headers: {
+              'X-Total-Count': { schema: { type: 'integer' }, description: 'Total transactions for this wallet.' },
+            },
+            content: {
+              'application/json': {
+                schema: { type: 'array', items: { $ref: '#/components/schemas/Transaction' } },
+              },
+            },
+          },
+          '400': { description: 'Invalid query', content: { 'application/json': { schema: errorSchema } } },
+          '404': { description: 'Wallet not found', content: { 'application/json': { schema: errorSchema } } },
+        },
+      },
+    },
+    '/transactions/export': {
+      get: {
+        tags: ['Transactions'],
+        summary: 'Export transactions as CSV',
+        description: 'Streams every transaction. Columns are Date, Description, Type, Amount, and Balance.',
+        parameters: [{ name: 'walletId', in: 'query', required: true, schema: walletId }],
+        responses: {
+          '200': {
+            description: 'CSV file',
+            content: { 'text/csv': { schema: { type: 'string', example: 'Date,Description,Type,Amount,Balance\n' } } },
+          },
+          '400': { description: 'Invalid wallet id', content: { 'application/json': { schema: errorSchema } } },
+          '404': { description: 'Wallet not found', content: { 'application/json': { schema: errorSchema } } },
+        },
+      },
+    },
+  },
+  components: {
+    schemas: {
+      Wallet: {
+        type: 'object',
+        required: ['id', 'balance', 'name', 'date'],
+        properties: {
+          id: { type: 'string', example: '1' },
+          balance: { type: 'number', example: 10.5 },
+          name: { type: 'string', example: 'Ada' },
+          date: { type: 'string', format: 'date-time' },
+        },
+      },
+      SetupResponse: {
+        allOf: [
+          { $ref: '#/components/schemas/Wallet' },
+          {
+            type: 'object',
+            required: ['transactionId'],
+            properties: { transactionId: { type: 'string', example: '1' } },
+          },
+        ],
+      },
+      TransactResponse: {
+        type: 'object',
+        required: ['balance', 'transactionId'],
+        properties: {
+          balance: { type: 'number', example: 9.25 },
+          transactionId: { type: 'string', example: '2' },
+        },
+      },
+      Transaction: {
+        type: 'object',
+        required: ['id', 'walletId', 'amount', 'balance', 'description', 'date', 'type'],
+        properties: {
+          id: { type: 'string' },
+          walletId: { type: 'string' },
+          amount: { type: 'number', example: -1.25 },
+          balance: { type: 'number', example: 9.25 },
+          description: { type: 'string' },
+          date: { type: 'string', format: 'date-time' },
+          type: { type: 'string', enum: ['CREDIT', 'DEBIT'] },
+        },
+      },
+    },
+  },
+};
