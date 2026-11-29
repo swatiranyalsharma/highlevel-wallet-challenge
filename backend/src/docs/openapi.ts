@@ -28,7 +28,7 @@ export const openApiSpec = {
     version: '1.0.0',
     description: 'Setup a wallet, record credits and debits, and list or export transactions. Amounts use at most 4 decimal places.',
   },
-  servers: [{ url: 'http://localhost:3000' }],
+  servers: [{ url: '/' }],
   tags: [
     { name: 'Wallet' },
     { name: 'Transactions' },

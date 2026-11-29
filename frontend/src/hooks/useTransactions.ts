@@ -57,9 +57,14 @@ export function useTransactions(walletId: string) {
   const page = Math.floor(skip / PAGE_SIZE) + 1;
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
 
+  const start = total === 0 ? 0 : skip + 1;
+  const end = total === 0 ? 0 : Math.min(skip + rows.length, total);
+
   return {
     rows,
     total,
+    start,
+    end,
     loading,
     error,
     sortBy,

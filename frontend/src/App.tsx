@@ -1,4 +1,6 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { ProductBlurb } from './components/ProductBlurb';
+import { ToastProvider } from './components/Toast';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { WalletPage } from './pages/WalletPage';
 
@@ -6,15 +8,36 @@ import { WalletPage } from './pages/WalletPage';
 export default function App() {
   return (
     <BrowserRouter>
-      <div className="wrap">
-        <header className="top">
-          <p className="brand">Wallet</p>
-        </header>
-        <Routes>
-          <Route path="/" element={<WalletPage />} />
-          <Route path="/transactions" element={<TransactionsPage />} />
-        </Routes>
-      </div>
+      <ToastProvider>
+        <Frame />
+      </ToastProvider>
     </BrowserRouter>
+  );
+}
+
+/** Centers the wallet form, and gives the transactions table the full page. */
+function Frame() {
+  const fullPage = useLocation().pathname.startsWith('/transactions');
+  return (
+    <div className={fullPage ? 'stage stage-fill' : 'stage'}>
+      <header className="brand">
+        <span className="logo-plate">
+          <img className="logo" src="/highlevel-logo.png" alt="HighLevel" />
+        </span>
+        <p className="assignment">Hiring Assignment</p>
+      </header>
+      {fullPage ? (
+        <TransactionsPage />
+      ) : (
+        <div className="layout">
+          <ProductBlurb />
+          <div className="pane">
+            <Routes>
+              <Route path="/" element={<WalletPage />} />
+            </Routes>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
