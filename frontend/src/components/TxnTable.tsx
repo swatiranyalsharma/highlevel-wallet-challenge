@@ -1,6 +1,6 @@
 import type { SortBy, SortOrder, Transaction } from '../api/transactionApi';
 import { formatDate } from '../utils/formatDate';
-import { formatMoney } from '../utils/formatMoney';
+import { formatMoney, formatSigned } from '../utils/formatMoney';
 
 type Props = {
   rows: Transaction[];
@@ -18,47 +18,41 @@ export function TxnTable({ rows, sortBy, order, onSort }: Props) {
           <tr>
             <th>
               <button type="button" onClick={() => onSort('date')}>
-                Date {marker(sortBy, order, 'date')}
+                Date <span className={sortBy === 'date' ? 'sort-on' : 'sort-off'}>{marker(sortBy, order, 'date')}</span>
               </button>
             </th>
             <th>Description</th>
             <th>Type</th>
             <th>
               <button type="button" onClick={() => onSort('amount')}>
-                Amount {marker(sortBy, order, 'amount')}
+                Amount <span className={sortBy === 'amount' ? 'sort-on' : 'sort-off'}>{marker(sortBy, order, 'amount')}</span>
               </button>
             </th>
             <th>Balance</th>
           </tr>
         </thead>
         <tbody>
-          {rows.length === 0 ? (
-            <tr>
-              <td colSpan={5} className="empty">
-                No transactions yet.
+          {rows.map((row) => (
+            <tr key={row.id}>
+              <td>{formatDate(row.date)}</td>
+              <td className="desc">{row.description}</td>
+              <td>
+                <span className={row.type === 'CREDIT' ? 'pill credit' : 'pill debit'}>{row.type}</span>
               </td>
+              <td className={row.type === 'CREDIT' ? 'num amt plus' : 'num amt minus'}>
+                {formatSigned(row.type, row.amount)}
+              </td>
+              <td className="num">{formatMoney(row.balance)}</td>
             </tr>
-          ) : (
-            rows.map((row) => (
-              <tr key={row.id}>
-                <td>{formatDate(row.date)}</td>
-                <td className="desc">{row.description}</td>
-                <td>
-                  <span className={row.type === 'CREDIT' ? 'pill credit' : 'pill debit'}>{row.type}</span>
-                </td>
-                <td className="num">{formatMoney(row.amount)}</td>
-                <td className="num">{formatMoney(row.balance)}</td>
-              </tr>
-            ))
-          )}
+          ))}
         </tbody>
       </table>
     </div>
   );
 }
 
-/** Returns the sort arrow for the active column. */
+/** Returns the sort arrow. Inactive columns keep a neutral arrow. */
 function marker(sortBy: SortBy, order: SortOrder, column: SortBy): string {
-  if (sortBy !== column) return '';
+  if (sortBy !== column) return '↕';
   return order === 'ASC' ? '↑' : '↓';
 }

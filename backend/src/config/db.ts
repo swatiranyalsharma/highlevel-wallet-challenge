@@ -10,11 +10,13 @@ const options: PoolOptions = {
   user: env.db.user,
   password: env.db.password,
   database: env.db.database,
-  timezone: 'Z',
+  // CURRENT_TIMESTAMP is stored in local time. 'Z' would read that clock as UTC.
+  timezone: 'local',
   decimalNumbers: false,
   connectionLimit: 10,
   waitForConnections: true,
   charset: 'utf8mb4',
+  ssl: env.db.ssl ? { rejectUnauthorized: false } : undefined,
 };
 
 export const rawPool: CallbackPool = mysql.createPool(options);

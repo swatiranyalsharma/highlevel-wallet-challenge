@@ -1,8 +1,20 @@
 # Wallet
 
-A small wallet service: a Node.js API stores money in MySQL, and a React app creates a wallet, records credits and debits, and lists transactions.
+This is a HighLevel full-stack hiring assignment. A Node.js API stores money in MySQL, and a React app creates a wallet, records credits and debits, and lists transactions.
 
 Money is stored as `DECIMAL(19,4)`. Amounts are checked in Node with a `Money` class around `decimal.js` before they are written. Concurrent spends on the same wallet are serialized with `SELECT ... FOR UPDATE`.
+
+## Hosted
+
+There is no login on either service.
+
+| | URL |
+| --- | --- |
+| UI | https://web-production-c1a55ddc.up.railway.app |
+| API | https://api-production-23d4c775.up.railway.app |
+| Swagger | https://api-production-23d4c775.up.railway.app/docs/ |
+
+The API creates the tables from `schema.sql` on startup. Railway project: `highlevel-wallet` (services `MySQL`, `api`, `web`).
 
 ## Code layout
 
