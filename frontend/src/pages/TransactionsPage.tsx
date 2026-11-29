@@ -91,35 +91,37 @@ function TransactionsView({ walletId }: { walletId: string }) {
         </div>
       </div>
 
-      {showSkeleton ? <SkeletonRows count={6} /> : null}
+      <div className="txn-body">
+        {showSkeleton ? <SkeletonRows count={6} /> : null}
 
-      {isEmpty ? (
-        <div className="empty-state">
-          {txns.hasRange ? (
-            <>
-              <p className="empty-title">No transactions in this date range</p>
-              <p className="muted">Try a wider range or clear the filter.</p>
-              <button type="button" className="btn btn-outline" onClick={txns.clearRange}>
-                Clear dates
-              </button>
-            </>
-          ) : (
-            <>
-              <p className="empty-title">No transactions yet</p>
-              <p className="muted">Credits and debits you make will show up here.</p>
-              <Link to="/" className="btn btn-outline">
-                Make a transaction
-              </Link>
-            </>
-          )}
-        </div>
-      ) : null}
+        {isEmpty ? (
+          <div className="empty-state">
+            {txns.hasRange ? (
+              <>
+                <p className="empty-title">No transactions in this date range</p>
+                <p className="muted">Try a wider range or clear the filter.</p>
+                <button type="button" className="btn btn-outline" onClick={txns.clearRange}>
+                  Clear dates
+                </button>
+              </>
+            ) : (
+              <>
+                <p className="empty-title">No transactions yet</p>
+                <p className="muted">Credits and debits you make will show up here.</p>
+                <Link to="/" className="btn btn-outline">
+                  Make a transaction
+                </Link>
+              </>
+            )}
+          </div>
+        ) : null}
 
-      {txns.rows.length > 0 ? (
-        <div className={txns.loading ? 'is-refreshing' : undefined} aria-busy={txns.loading}>
-          <TxnTable rows={txns.rows} sortBy={txns.sortBy} order={txns.order} onSort={txns.onSort} />
-        </div>
-      ) : null}
+        {txns.rows.length > 0 ? (
+          <div className={txns.loading ? 'is-refreshing' : undefined} aria-busy={txns.loading}>
+            <TxnTable rows={txns.rows} sortBy={txns.sortBy} order={txns.order} onSort={txns.onSort} />
+          </div>
+        ) : null}
+      </div>
 
       {txns.total > 0 ? (
         <div className="pager">
