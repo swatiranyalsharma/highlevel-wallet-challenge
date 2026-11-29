@@ -23,10 +23,10 @@ backend/src/
   modules/wallet/         controller, service, repository, routes, types
   modules/transaction/    list and CSV export
   common/errors/          HttpError, ValidationError, NotFoundError, InsufficientBalanceError, BalanceLimitError
-  common/middleware/      error handler, no-store, request checks that run before controllers
-  common/utils/           date, CSV, and input parsing helpers
+  common/middleware/      error handler, no-store, rate limiter, Idempotency-Key, request checks that run before controllers
+  common/utils/           date, CSV, input and Idempotency-Key parsing helpers
   common/money/           Money value class
-  config/                 env and the MySQL pool
+  config/                 env, MySQL pool, schema startup, optional Redis client
   container.ts            wires pool → repository → service → controller
   app.ts                  Express setup
   server.ts               listens on PORT
@@ -35,7 +35,7 @@ frontend/src/
   pages/                  WalletPage, TransactionsPage
   components/             SetupForm, TransactForm, TxnTable
   hooks/                  useWallet, useTransactions
-  utils/                  formatMoney, formatDate
+  utils/                  formatMoney, formatDate, Idempotency-Key generation
 ```
 
 `src/types.ts` holds the repository interfaces and the DTO types. The MySQL pool is the only module-level singleton. Everything else is constructed in `createContainer()`.
@@ -50,7 +50,7 @@ Create the database and tables:
 mysql -u root -p < schema.sql
 ```
 
-`schema.sql` creates the `wallet` database and the `wallets` and `transactions` tables. Apply it once. Do not edit it to match application code; the API is written for this schema.
+`schema.sql` creates the `wallet` database and the `wallets` and `transactions` tables. You can skip this step: the API applies `schema.sql` on startup. It also adds the `idempotency_key` columns to an existing database that does not have them yet.
 
 ### Backend
 
@@ -71,6 +71,10 @@ The API listens on port **3000**.
 | `DB_USER` | MySQL user | `root` |
 | `DB_PASSWORD` | MySQL password | |
 | `DB_NAME` | Database name | `wallet` |
+| `DB_SSL` | `true` only for a public MySQL host that needs TLS | |
+| `REDIS_URL` | Optional. Shares rate-limit counters across API instances. Unset = in-memory counters | |
+| `RATE_LIMIT_MAX` | Requests allowed per IP per window | `1000` |
+| `RATE_LIMIT_WINDOW_MS` | Rate-limit window in milliseconds | `60000` |
 
 ### Frontend
 
@@ -117,7 +121,8 @@ Errors are JSON: `{ "error": "message" }`.
 | --- | --- |
 | 400 | Invalid body or query (bad amount, missing name, zero transaction amount) |
 | 404 | Wallet does not exist |
-| 422 | Debit would make the balance negative (`Insufficient balance`), or a credit would take it above 10,000,000,000.0000 (`Balance limit exceeded`) |
+| 422 | Debit would make the balance negative (`Insufficient balance`), a credit would take it above 10,000,000,000.0000 (`Balance limit exceeded`), or an `Idempotency-Key` was reused with a different body |
+| 429 | Rate limit exceeded. `Retry-After` says how many seconds to wait |
 | 500 | Unexpected failure |
 
 Ids are strings. `amount` and `balance` are JSON numbers. `date` is an ISO-8601 string.
@@ -127,6 +132,8 @@ Ids are strings. `amount` and `balance` are JSON numbers. `date` is an ISO-8601 
 Body: `{ "balance"?: number | string, "name": string }`
 
 `name` is required, trimmed, 1–100 characters. `balance` is optional and defaults to `0`. It must be `>= 0` and have at most 4 decimal places.
+
+Optional header: `Idempotency-Key`. See [Idempotency](#idempotency).
 
 The wallet row and the opening transaction are inserted in one database transaction. The transaction amount equals the opening balance, `balance` is that same value, `description` is `Setup`, and `type` is `CREDIT`.
 
@@ -151,6 +158,8 @@ curl -s -X POST http://localhost:3000/setup \
 Body: `{ "amount": number | string, "description": string }`
 
 A positive amount is a credit. A negative amount is a debit. Zero is rejected. At most 4 decimal places. `description` is required, trimmed, 1–255 characters.
+
+Optional header: `Idempotency-Key`. See [Idempotency](#idempotency).
 
 ```bash
 curl -s -X POST http://localhost:3000/transact/1 \
@@ -208,11 +217,59 @@ curl -s -OJ 'http://localhost:3000/transactions/export?walletId=1'
 
 ## Schema
 
-`wallets` holds one row per wallet: `id`, `name`, `balance DECIMAL(19,4)`, `created_at`. A `CHECK` constraint rejects a negative balance.
+`wallets` holds one row per wallet: `id`, `name`, `balance DECIMAL(19,4)`, `created_at`, and an optional `idempotency_key` (`UNIQUE`). A `CHECK` constraint rejects a negative balance.
 
-`transactions` is insert-only history: `wallet_id`, signed `amount`, running `balance`, `description`, `type` (`CREDIT` or `DEBIT`), `created_at`. `wallet_id` references `wallets(id)`. Indexes on `(wallet_id, created_at, id)` and `(wallet_id, amount, id)` match the list sorts.
+`transactions` is insert-only history: `wallet_id`, signed `amount`, running `balance`, `description`, `type` (`CREDIT` or `DEBIT`), `created_at`, and an optional `idempotency_key` (`UNIQUE (wallet_id, idempotency_key)`). `wallet_id` references `wallets(id)`. Indexes on `(wallet_id, created_at, id)` and `(wallet_id, amount, id)` match the list sorts.
 
 There is no `CHECK (amount <> 0)`. A setup with balance `0` still needs a `Setup` row. `/transact` rejects zero in application code.
+
+## Idempotency
+
+A client that times out cannot tell whether its request reached the server. Retrying could charge the wallet twice. `POST /setup` and `POST /transact/:walletId` accept an optional `Idempotency-Key` header so a retry is safe:
+
+```bash
+curl -s -X POST http://localhost:3000/transact/1 \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: 3f1c2a9e-7b4d-4c8e-9a21-5d6e7f8a9b01' \
+  -d '{"amount":"-1.2500","description":"Coffee"}'
+```
+
+| Request | Result |
+| --- | --- |
+| New key | Runs normally |
+| Same key, same body | Nothing new is written. Returns the first response with header `Idempotent-Replayed: true` |
+| Same key, different body | 422 |
+| No key | Runs normally; retries are not deduplicated |
+
+The UI generates a UUID per submission and reuses it if the request fails with a network error.
+
+### How it works
+
+The key is stored on the row the request creates, behind a `UNIQUE` constraint.
+
+| Endpoint | Column | Constraint |
+| --- | --- | --- |
+| `POST /setup` | `wallets.idempotency_key` | `UNIQUE (idempotency_key)` |
+| `POST /transact/:walletId` | `transactions.idempotency_key` | `UNIQUE (wallet_id, idempotency_key)` |
+
+`POST /transact/:walletId`, inside the same database transaction as the money movement:
+
+1. `SELECT ... FOR UPDATE` locks the wallet row. Requests for one wallet now run one at a time, so a retry waits for the first request to finish.
+2. Look up a transaction for this wallet with this key.
+3. If one exists, compare its `amount` and `description` with the request. Different → 422. Same → return its `id` and its stored `balance`, which is the balance after that transaction, so the replay matches the first response.
+4. Otherwise apply the transaction and insert the row with the key. The unique index is a backstop: a duplicate can never commit.
+
+`POST /setup` has no existing row to lock, so the unique index does the work. The `INSERT INTO wallets` carries the key. A concurrent request with the same key waits on the index until the first one commits; it then gets a duplicate-key error, reads the existing wallet and its Setup row, and replays them (or returns 422 if `name` or `balance` differ). If the first one rolls back, the second insert simply succeeds.
+
+The key and the money are written in one transaction, so they commit or roll back together. A crash can never leave money moved without its key, or a key saved without its money.
+
+A failed request (for example 422 `Insufficient balance`) rolls back and stores nothing. Retrying it with the same key runs it again. Only successful responses are replayed.
+
+## Rate limiting
+
+Every route except `/health` is limited per client IP: `RATE_LIMIT_MAX` requests per `RATE_LIMIT_WINDOW_MS` (default 1000 per minute). Each response carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`. Over the limit, the API returns 429 with `Retry-After`.
+
+Counters live in memory by default, which is correct for one instance. With `REDIS_URL` set, all instances share one counter in Redis (an atomic `INCR` + `PEXPIRE` script). If Redis is unreachable, each instance falls back to its own in-memory counter instead of failing requests.
 
 ## Why MySQL
 

@@ -81,7 +81,7 @@ function TransactionsView({ walletId }: { walletId: string }) {
         <div className="txn-actions">
           <DateRangePicker from={txns.from} to={txns.to} onChange={txns.setRange} />
           <a
-            className={exportDisabled ? 'btn btn-outline is-disabled' : 'btn btn-outline'}
+            className={exportDisabled ? 'btn btn-secondary is-disabled' : 'btn btn-secondary'}
             href={exportDisabled ? undefined : txns.exportUrl}
             aria-disabled={exportDisabled ? true : undefined}
           >
@@ -129,14 +129,14 @@ function TransactionsView({ walletId }: { walletId: string }) {
             Showing <strong>{txns.start}</strong>–<strong>{txns.end}</strong> of <strong>{txns.total.toLocaleString()}</strong>
           </span>
           <div className="pager-nav">
-            <button type="button" className="btn btn-outline" disabled={!txns.canPrev} onClick={txns.prev} aria-label="Previous page">
+            <button type="button" className="btn btn-secondary" disabled={!txns.canPrev} onClick={txns.prev} aria-label="Previous page">
               <ChevronLeftIcon />
               Prev
             </button>
             <span className="pager-page" aria-live="polite">
               Page {txns.page} of {txns.pages}
             </span>
-            <button type="button" className="btn btn-outline" disabled={!txns.canNext} onClick={txns.next} aria-label="Next page">
+            <button type="button" className="btn btn-secondary" disabled={!txns.canNext} onClick={txns.next} aria-label="Next page">
               Next
               <ChevronRightIcon />
             </button>

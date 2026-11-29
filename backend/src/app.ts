@@ -1,17 +1,16 @@
 import express from 'express';
-import type { Router } from 'express';
+import type { RequestHandler, Router } from 'express';
 import cors from 'cors';
 import swaggerUi from 'swagger-ui-express';
 import { errorHandler, notFoundHandler } from './common/middleware/errorHandler';
 import { noStore } from './common/middleware/noStore';
-import { rateLimit } from './common/middleware/rateLimit';
 import { openApiSpec } from './docs/openapi';
 
 /** Builds the Express app: CORS, JSON, routes, Swagger UI, and the error handlers. */
-export function createApp(walletRouter: Router, transactionRouter: Router) {
+export function createApp(walletRouter: Router, transactionRouter: Router, rateLimit: RequestHandler) {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(cors({ exposedHeaders: ['X-Total-Count', 'X-RateLimit-Limit', 'X-RateLimit-Remaining'] }));
+  app.use(cors({ exposedHeaders: ['X-Total-Count', 'X-RateLimit-Limit', 'X-RateLimit-Remaining', 'Retry-After', 'Idempotent-Replayed'] }));
   app.use(rateLimit);
   app.use(express.json());
   app.use(noStore);

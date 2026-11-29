@@ -3,8 +3,8 @@ import { env } from './config/env';
 import { applySchema } from './config/schema';
 import { createContainer } from './container';
 
-const { walletRouter, transactionRouter } = createContainer();
-const app = createApp(walletRouter, transactionRouter);
+const { walletRouter, transactionRouter, rateLimiter } = createContainer();
+const app = createApp(walletRouter, transactionRouter, rateLimiter);
 
 applySchema()
   .then(() => {

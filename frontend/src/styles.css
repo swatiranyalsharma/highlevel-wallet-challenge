@@ -647,6 +647,39 @@ button:disabled { cursor: not-allowed; opacity: 0.6; }
   pointer-events: none;
 }
 
+/* Neutral toolbar button (Export CSV, Prev/Next): matches the date range trigger. */
+.btn.btn-secondary {
+  width: auto;
+  height: 40px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line);
+  background: var(--input);
+  color: var(--muted);
+  font-size: 0.88rem;
+  font-weight: 500;
+  filter: none;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+.btn.btn-secondary svg { color: var(--muted); flex: none; }
+
+.btn.btn-secondary:hover {
+  filter: none;
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--line));
+}
+
+.btn.btn-secondary:disabled,
+.btn.btn-secondary.is-disabled {
+  background: transparent;
+  border-color: var(--line);
+  color: var(--muted);
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btn.btn-secondary.is-disabled { pointer-events: none; }
+
 .spinner {
   width: 16px;
   height: 16px;

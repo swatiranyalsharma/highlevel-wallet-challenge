@@ -39,6 +39,7 @@ export const openApiSpec = {
         tags: ['Wallet'],
         summary: 'Create a wallet',
         description: 'Inserts the wallet and a Setup credit in one database transaction. An omitted balance defaults to 0.',
+        parameters: [{ name: 'Idempotency-Key', in: 'header', required: false, schema: { type: 'string', maxLength: 100, example: '3f1c2a9e-7b4d-4c8e-9a21-5d6e7f8a9b01' }, description: 'Optional. Retrying with the same key and body returns the first response (header Idempotent-Replayed: true) instead of creating a second transaction. Reusing a key with a different body returns 422. Keys are stored on the created wallet or transaction row and never expire.' }],
         requestBody: {
           required: true,
           content: {
@@ -72,7 +73,7 @@ export const openApiSpec = {
         tags: ['Wallet'],
         summary: 'Credit or debit a wallet',
         description: 'A positive amount is a credit. A negative amount is a debit. Zero is rejected. The wallet row is locked for the update.',
-        parameters: [{ name: 'walletId', in: 'path', required: true, schema: walletId }],
+        parameters: [{ name: 'walletId', in: 'path', required: true, schema: walletId }, { name: 'Idempotency-Key', in: 'header', required: false, schema: { type: 'string', maxLength: 100, example: '3f1c2a9e-7b4d-4c8e-9a21-5d6e7f8a9b01' }, description: 'Optional. Retrying with the same key and body returns the first response (header Idempotent-Replayed: true) instead of creating a second transaction. Reusing a key with a different body returns 422. Keys are stored on the created wallet or transaction row and never expire.' }],
         requestBody: {
           required: true,
           content: {

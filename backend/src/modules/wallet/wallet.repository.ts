@@ -38,13 +38,34 @@ export class WalletRepository implements IWalletRepository {
     }
   }
 
-  /** Inserts a wallet row and returns its id. */
-  async insert(session: IDbSession, name: string, balance: string): Promise<string> {
-    const [result] = await this.connection(session).query<ResultSetHeader>(
-      'INSERT INTO wallets (name, balance) VALUES (?, ?)',
-      [name, balance],
+  /**
+   * Inserts a wallet row and returns its id, or null when the Idempotency-Key is taken.
+   * A concurrent insert with the same key waits on the unique index until the first
+   * transaction commits (then this returns null) or rolls back (then this insert wins).
+   */
+  async insert(session: IDbSession, name: string, balance: string, idempotencyKey?: string): Promise<string | null> {
+    try {
+      const [result] = await this.connection(session).query<ResultSetHeader>(
+        'INSERT INTO wallets (name, balance, idempotency_key) VALUES (?, ?, ?)',
+        [name, balance, idempotencyKey ?? null],
+      );
+      return String(result.insertId);
+    } catch (err) {
+      if (idempotencyKey && isDuplicateKey(err)) return null;
+      throw err;
+    }
+  }
+
+  /**
+   * Loads the wallet created with this Idempotency-Key. FOR SHARE reads the latest
+   * committed row rather than this transaction's snapshot.
+   */
+  async findByIdempotencyKey(session: IDbSession, key: string): Promise<WalletRecord | null> {
+    const [rows] = await this.connection(session).query<WalletRow[]>(
+      'SELECT id, name, balance, created_at FROM wallets WHERE idempotency_key = ? FOR SHARE',
+      [key],
     );
-    return String(result.insertId);
+    return rows[0] ? mapWallet(rows[0]) : null;
   }
 
   /** Loads one wallet by id, or null when it does not exist. */
@@ -101,6 +122,12 @@ function mapWallet(row: WalletRow): WalletRecord {
 function isOutOfRange(err: unknown): boolean {
   const mysqlErr = err as { code?: string; errno?: number };
   return mysqlErr.code === 'ER_WARN_DATA_OUT_OF_RANGE' || mysqlErr.errno === 1264;
+}
+
+/** Detects MySQL's duplicate unique key error. */
+function isDuplicateKey(err: unknown): boolean {
+  const mysqlErr = err as { code?: string; errno?: number };
+  return mysqlErr.code === 'ER_DUP_ENTRY' || mysqlErr.errno === 1062;
 }
 
 /** Detects MySQL's CHECK constraint failure, used when a balance would go negative. */

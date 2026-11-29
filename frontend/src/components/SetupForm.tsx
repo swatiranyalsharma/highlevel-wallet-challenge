@@ -5,7 +5,8 @@ import { useField } from '../hooks/useField';
 import { useToast } from './Toast';
 import { Field } from './Field';
 import { nameError, openingBalanceError } from '../utils/fields';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { isNetworkError, newIdempotencyKey } from '../utils/idempotency';
 
 type Props = {
   onCreated: (wallet: SetupResponse) => void;
@@ -17,6 +18,8 @@ export function SetupForm({ onCreated }: Props) {
   const name = useField(nameError);
   const balance = useField(openingBalanceError);
   const [loading, setLoading] = useState(false);
+  // Keeps one key across retries of the same form values, so a retry never creates a second wallet.
+  const pending = useRef<{ key: string; fingerprint: string } | null>(null);
 
   /** Submits the setup form and reports the API error in a toast. */
   async function onSubmit(event: FormEvent) {
@@ -25,11 +28,26 @@ export function SetupForm({ onCreated }: Props) {
     balance.touch();
     if (name.invalid || balance.invalid) return;
     setLoading(true);
+    const input = { name: name.value, balance: balance.value };
+    const fingerprint = JSON.stringify(input);
+    if (!pending.current || pending.current.fingerprint !== fingerprint) {
+      pending.current = { key: newIdempotencyKey(), fingerprint };
+    }
+    const key = pending.current.key;
     try {
-      const wallet = await setupWallet({ name: name.value, balance: balance.value });
+      let wallet;
+      try {
+        wallet = await setupWallet(input, key);
+      } catch (err) {
+        if (!isNetworkError(err)) throw err;
+        wallet = await setupWallet(input, key);
+      }
+      pending.current = null;
       toast('ok', `Wallet ${wallet.name} is ready`);
       onCreated(wallet);
     } catch (err) {
+      // A rejected request was rolled back on the server, so the next attempt can use a new key.
+      if (err instanceof ApiError) pending.current = null;
       toast('error', messageFrom(err));
     } finally {
       setLoading(false);
