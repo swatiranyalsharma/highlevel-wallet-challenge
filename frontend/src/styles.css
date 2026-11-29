@@ -265,6 +265,13 @@ a:focus-visible {
   gap: var(--space-2);
 }
 
+.pager-page {
+  min-width: 96px;
+  text-align: center;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ---------- Date range picker ---------- */
 
 .range { position: relative; }
@@ -613,6 +620,16 @@ button:hover, .btn:hover { filter: brightness(1.06); }
 }
 
 button:disabled { cursor: not-allowed; opacity: 0.6; }
+
+/* Disabled outline buttons (Prev/Next) must not look clickable. */
+.btn.btn-outline:disabled,
+.btn.btn-outline.is-disabled {
+  color: var(--muted);
+  border-color: color-mix(in srgb, var(--muted) 40%, transparent);
+  background: transparent;
+  opacity: 1;
+  pointer-events: none;
+}
 
 .spinner {
   width: 16px;

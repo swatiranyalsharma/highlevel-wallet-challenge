@@ -23,9 +23,28 @@ export async function request<T>(path: string, init?: RequestInit): Promise<{ da
     },
   });
   const text = await res.text();
-  const body = text ? (JSON.parse(text) as { error?: string }) : {};
+  const body = parseJson(text);
   if (!res.ok) {
-    throw new ApiError(res.status, body.error || 'Request failed');
+    // A proxy error page (e.g. Railway's HTML 502) has no JSON body; report the real status instead.
+    const message = body && typeof body === 'object' && 'error' in body && typeof body.error === 'string'
+      ? body.error
+      : `Server error (${res.status}${res.statusText ? ` ${res.statusText}` : ''})`;
+    throw new ApiError(res.status, message);
   }
-  return { data: body as T, headers: res.headers };
+  if (body === INVALID) {
+    throw new ApiError(res.status, 'Unexpected response from the server');
+  }
+  return { data: (body ?? {}) as T, headers: res.headers };
+}
+
+const INVALID = Symbol('invalid-json');
+
+/** Parses a JSON body. Returns null for an empty body and INVALID for non-JSON such as an HTML error page. */
+function parseJson(text: string): unknown {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return INVALID;
+  }
 }

@@ -1,7 +1,7 @@
 import type { Readable } from 'stream';
 import { NotFoundError } from '../../common/errors';
 import { Money } from '../../common/money';
-import { csvEscape } from '../../common/utils/csv';
+import { csvEscape, csvText } from '../../common/utils/csv';
 import { toIso } from '../../common/utils/date';
 import type { IWalletRepository } from '../wallet/wallet.types';
 import type {
@@ -53,7 +53,7 @@ export class TransactionService {
   toCsvLine(row: TransactionCsvRow): string {
     const cells = [
       toIso(row.created_at),
-      String(row.description),
+      csvText(String(row.description)),
       String(row.type),
       Money.fromDatabase(row.amount).toFixed(),
       Money.fromDatabase(row.balance).toFixed(),

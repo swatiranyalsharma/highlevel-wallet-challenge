@@ -51,7 +51,11 @@ export class TransactionRepository implements ITransactionRepository {
     return Number(rows[0].total);
   }
 
-  /** Returns one page of transactions, sorted only by the whitelisted column. */
+  /**
+   * Returns one page of transactions, sorted only by the whitelisted column.
+   * The id tie-breaker follows the same direction so MySQL can read the
+   * (wallet_id, column, id) index in order instead of sorting the rows.
+   */
   async listByWallet(query: ListTransactionsQuery): Promise<TransactionRecord[]> {
     const column = SORT_COLUMNS[query.sortBy];
     const order = query.order === 'ASC' ? 'ASC' : 'DESC';
@@ -60,7 +64,7 @@ export class TransactionRepository implements ITransactionRepository {
       `SELECT id, wallet_id, amount, balance, description, created_at, type
        FROM transactions
        WHERE wallet_id = ?${range.sql}
-       ORDER BY ${column} ${order}, id DESC
+       ORDER BY ${column} ${order}, id ${order}
        LIMIT ? OFFSET ?`,
       [query.walletId, ...range.params, query.limit, query.skip],
     );

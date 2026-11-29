@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import type { TransactionCsvRow } from './transaction.types';
 import type { TransactionService } from './transaction.service';
+import { BalanceLimitError } from '../../common/errors';
 
 export class TransactionController {
   /** Receives the transaction service. */

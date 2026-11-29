@@ -39,9 +39,8 @@ export function TransactForm({ walletId, onSuccess }: Props) {
       toast('ok', direction === 'CREDIT' ? 'Credit saved' : 'Debit saved');
       onSuccess(result.balance);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 422) {
-        toast('error', 'Insufficient balance');
-      } else if (err instanceof ApiError) {
+      // 422 covers both "Insufficient balance" and "Balance limit exceeded"; the server message says which.
+      if (err instanceof ApiError) {
         toast('error', err.message);
       } else {
         toast('error', 'Could not reach the server');
