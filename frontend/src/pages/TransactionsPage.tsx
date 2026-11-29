@@ -3,6 +3,8 @@ import { Link, Navigate } from 'react-router-dom';
 import { ApiError, WALLET_ID_KEY } from '../api/client';
 import { SkeletonRows } from '../components/SkeletonRows';
 import { TxnTable } from '../components/TxnTable';
+import { DateRangePicker } from '../components/DateRangePicker';
+import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, DownloadIcon } from '../components/Icons';
 import { useToast } from '../components/Toast';
 import { useTransactions } from '../hooks/useTransactions';
 import { getWallet, type Wallet } from '../api/walletApi';
@@ -40,38 +42,105 @@ function TransactionsView({ walletId }: { walletId: string }) {
     if (txns.error) toast('error', txns.error);
   }, [txns.error, toast]);
 
+  const showSkeleton = txns.loading && txns.rows.length === 0;
+  const isEmpty = !txns.loading && txns.rows.length === 0;
+  const exportDisabled = Boolean(txns.rangeError) || txns.total === 0;
+
   return (
-    <section className="card stack txn-page">
+    <section className="card txn-page">
       <nav className="crumb" aria-label="Breadcrumb">
-        <Link to="/">Wallet</Link>
+        <Link to="/" className="crumb-back">
+          <ArrowLeftIcon size={14} />
+          Wallet
+        </Link>
         <span aria-hidden="true">/</span>
-        <span>Transactions</span>
+        <span aria-current="page">Transactions</span>
       </nav>
-      <div className="row spread txn-toolbar">
+
+      <header className="txn-head">
         <div>
-          <h1>{wallet?.name ?? 'Transactions'}</h1>
-          {wallet ? <p className="txn-balance">{formatMoney(wallet.balance)}</p> : null}
+          <p className="kicker">Transactions</p>
+          {wallet ? <h1>{wallet.name}</h1> : <div className="skeleton-text skeleton-title" aria-hidden="true" />}
         </div>
-        <a className="btn btn-outline" href={txns.exportUrl}>
-          Export CSV
-        </a>
+        <div className="txn-balance-box">
+          <p className="kicker">Current balance</p>
+          {wallet ? (
+            <p className="txn-balance">{formatMoney(wallet.balance)}</p>
+          ) : (
+            <div className="skeleton-text skeleton-balance" aria-hidden="true" />
+          )}
+        </div>
+      </header>
+
+      <div className="txn-toolbar">
+        <p className="txn-count" aria-live="polite">
+          {txns.loading && txns.rows.length === 0
+            ? 'Loading…'
+            : `${txns.total.toLocaleString()} ${txns.total === 1 ? 'transaction' : 'transactions'}`}
+        </p>
+        <div className="txn-actions">
+          <DateRangePicker from={txns.from} to={txns.to} onChange={txns.setRange} />
+          <a
+            className={exportDisabled ? 'btn btn-outline is-disabled' : 'btn btn-outline'}
+            href={exportDisabled ? undefined : txns.exportUrl}
+            aria-disabled={exportDisabled ? true : undefined}
+          >
+            <DownloadIcon />
+            Export CSV
+          </a>
+        </div>
       </div>
-      {txns.loading ? <SkeletonRows /> : null}
-      {!txns.loading && txns.rows.length === 0 ? <p className="empty-state">No transactions yet.</p> : null}
-      {!txns.loading && txns.rows.length > 0 ? (
-        <TxnTable rows={txns.rows} sortBy={txns.sortBy} order={txns.order} onSort={txns.onSort} />
+
+      {showSkeleton ? <SkeletonRows count={6} /> : null}
+
+      {isEmpty ? (
+        <div className="empty-state">
+          {txns.hasRange ? (
+            <>
+              <p className="empty-title">No transactions in this date range</p>
+              <p className="muted">Try a wider range or clear the filter.</p>
+              <button type="button" className="btn btn-outline" onClick={txns.clearRange}>
+                Clear dates
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="empty-title">No transactions yet</p>
+              <p className="muted">Credits and debits you make will show up here.</p>
+              <Link to="/" className="btn btn-outline">
+                Make a transaction
+              </Link>
+            </>
+          )}
+        </div>
       ) : null}
-      <div className="pager">
-        <span className="muted">
-          Showing {txns.start}–{txns.end} of {txns.total}
-        </span>
-        <button type="button" disabled={!txns.canPrev} onClick={txns.prev}>
-          Prev
-        </button>
-        <button type="button" disabled={!txns.canNext} onClick={txns.next}>
-          Next
-        </button>
-      </div>
+
+      {txns.rows.length > 0 ? (
+        <div className={txns.loading ? 'is-refreshing' : undefined} aria-busy={txns.loading}>
+          <TxnTable rows={txns.rows} sortBy={txns.sortBy} order={txns.order} onSort={txns.onSort} />
+        </div>
+      ) : null}
+
+      {txns.total > 0 ? (
+        <div className="pager">
+          <span className="muted">
+            Showing <strong>{txns.start}</strong>–<strong>{txns.end}</strong> of <strong>{txns.total.toLocaleString()}</strong>
+          </span>
+          <div className="pager-nav">
+            <button type="button" className="btn btn-outline" disabled={!txns.canPrev} onClick={txns.prev} aria-label="Previous page">
+              <ChevronLeftIcon />
+              Prev
+            </button>
+            <span className="pager-page">
+              Page {txns.page} of {txns.pages}
+            </span>
+            <button type="button" className="btn btn-outline" disabled={!txns.canNext} onClick={txns.next} aria-label="Next page">
+              Next
+              <ChevronRightIcon />
+            </button>
+          </div>
+        </div>
+      ) : null}
     </section>
   );
 }

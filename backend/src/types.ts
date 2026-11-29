@@ -66,6 +66,8 @@ export interface ListTransactionsQuery {
   limit: number;
   sortBy: SortBy;
   order: SortOrder;
+  from?: Date;
+  to?: Date;
 }
 
 export interface ListTransactionsResult {
@@ -92,7 +94,7 @@ export interface IWalletRepository {
 
 export interface ITransactionRepository {
   insert(session: IDbSession, input: NewTransaction): Promise<string>;
-  countByWallet(walletId: string): Promise<number>;
+  countByWallet(walletId: string, from?: Date, to?: Date): Promise<number>;
   listByWallet(query: ListTransactionsQuery): Promise<TransactionRecord[]>;
-  streamByWallet(walletId: string): Readable;
+  streamByWallet(walletId: string, from?: Date, to?: Date): Readable;
 }

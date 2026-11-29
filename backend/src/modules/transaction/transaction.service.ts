@@ -25,7 +25,7 @@ export class TransactionService {
     const wallet = await this.wallets.findById(query.walletId);
     if (!wallet) throw new NotFoundError();
     const [total, records] = await Promise.all([
-      this.transactions.countByWallet(query.walletId),
+      this.transactions.countByWallet(query.walletId, query.from, query.to),
       this.transactions.listByWallet(query),
     ]);
     return {
@@ -34,11 +34,14 @@ export class TransactionService {
     };
   }
 
-  /** Opens a row stream for CSV export, or 404 when the wallet is missing. */
-  async openExport(walletId: string): Promise<Readable> {
+  /** Opens a filtered CSV stream and names the file with the wallet and the current time. */
+  async openExport(walletId: string, from?: Date, to?: Date): Promise<{ stream: Readable; filename: string }> {
     const wallet = await this.wallets.findById(walletId);
     if (!wallet) throw new NotFoundError();
-    return this.transactions.streamByWallet(walletId);
+    return {
+      stream: this.transactions.streamByWallet(walletId, from, to),
+      filename: `${fileStem(wallet.name)}_${fileStamp(new Date())}.csv`,
+    };
   }
 
   /** Returns the CSV column header line. */
@@ -57,6 +60,18 @@ export class TransactionService {
     ];
     return cells.map(csvEscape).join(',') + '\n';
   }
+}
+
+/** Turns a wallet name into a safe file stem. */
+function fileStem(name: string): string {
+  const stem = name.trim().replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return stem || 'transactions';
+}
+
+/** Formats the local time used as the CSV filename postfix. */
+function fileStamp(date: Date): string {
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}`;
 }
 
 /** Turns a stored transaction into the API response shape. */

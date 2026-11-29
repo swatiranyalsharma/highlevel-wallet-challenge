@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { SetupForm } from '../components/SetupForm';
 import { TransactForm } from '../components/TransactForm';
 import { RecentList } from '../components/RecentList';
@@ -58,7 +57,6 @@ export function WalletPage() {
             />
           </section>
           <RecentList walletId={wallet.id} version={version} />
-          <Link to="/transactions">View transactions</Link>
         </>
       ) : null}
     </div>

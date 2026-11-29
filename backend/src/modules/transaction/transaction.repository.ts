@@ -41,11 +41,12 @@ export class TransactionRepository implements ITransactionRepository {
     return String(result.insertId);
   }
 
-  /** Counts every transaction for a wallet, for the pagination header. */
-  async countByWallet(walletId: string): Promise<number> {
+  /** Counts transactions for a wallet, optionally inside a datetime range. */
+  async countByWallet(walletId: string, from?: Date, to?: Date): Promise<number> {
+    const range = dateSql(from, to);
     const [rows] = await this.pool.query<RowDataPacket[]>(
-      'SELECT COUNT(*) AS total FROM transactions WHERE wallet_id = ?',
-      [walletId],
+      `SELECT COUNT(*) AS total FROM transactions WHERE wallet_id = ?${range.sql}`,
+      [walletId, ...range.params],
     );
     return Number(rows[0].total);
   }
@@ -54,26 +55,28 @@ export class TransactionRepository implements ITransactionRepository {
   async listByWallet(query: ListTransactionsQuery): Promise<TransactionRecord[]> {
     const column = SORT_COLUMNS[query.sortBy];
     const order = query.order === 'ASC' ? 'ASC' : 'DESC';
+    const range = dateSql(query.from, query.to);
     const [rows] = await this.pool.query<TransactionRow[]>(
       `SELECT id, wallet_id, amount, balance, description, created_at, type
        FROM transactions
-       WHERE wallet_id = ?
+       WHERE wallet_id = ?${range.sql}
        ORDER BY ${column} ${order}, id DESC
        LIMIT ? OFFSET ?`,
-      [query.walletId, query.limit, query.skip],
+      [query.walletId, ...range.params, query.limit, query.skip],
     );
     return rows.map(mapTransaction);
   }
 
-  /** Streams every transaction for a wallet, oldest first, for the CSV export. */
-  streamByWallet(walletId: string) {
+  /** Streams matching transactions for a wallet, oldest first, for the CSV export. */
+  streamByWallet(walletId: string, from?: Date, to?: Date) {
+    const range = dateSql(from, to);
     return this.rawPool
       .query(
         `SELECT created_at, description, type, amount, balance
          FROM transactions
-         WHERE wallet_id = ?
+         WHERE wallet_id = ?${range.sql}
          ORDER BY created_at ASC, id ASC`,
-        [walletId],
+        [walletId, ...range.params],
       )
       .stream();
   }
@@ -83,6 +86,21 @@ export class TransactionRepository implements ITransactionRepository {
     if (!(session instanceof DbSession)) throw new Error('Expected a database session');
     return session.connection;
   }
+}
+
+/** Builds the optional created_at bounds. Values stay bound parameters. */
+function dateSql(from?: Date, to?: Date): { sql: string; params: Date[] } {
+  const sql: string[] = [];
+  const params: Date[] = [];
+  if (from) {
+    sql.push('created_at >= ?');
+    params.push(from);
+  }
+  if (to) {
+    sql.push('created_at <= ?');
+    params.push(to);
+  }
+  return { sql: sql.length ? ` AND ${sql.join(' AND ')}` : '', params };
 }
 
 /** Maps a transactions table row to a transaction record. */
