@@ -121,7 +121,7 @@ function TransactionsView({ walletId }: { walletId: string }) {
         </div>
       ) : null}
 
-      {txns.total > 0 ? (
+      {txns.pages > 1 ? (
         <div className="pager">
           <span className="muted">
             Showing <strong>{txns.start}</strong>–<strong>{txns.end}</strong> of <strong>{txns.total.toLocaleString()}</strong>
@@ -131,9 +131,6 @@ function TransactionsView({ walletId }: { walletId: string }) {
               <ChevronLeftIcon />
               Prev
             </button>
-            <span className="pager-page">
-              Page {txns.page} of {txns.pages}
-            </span>
             <button type="button" className="btn btn-outline" disabled={!txns.canNext} onClick={txns.next} aria-label="Next page">
               Next
               <ChevronRightIcon />
