@@ -18,6 +18,7 @@ export function parseListQuery(query: Request['query']): ListTransactionsQuery {
     limit: parseLimit(query.limit),
     sortBy: parseSortBy(query.sortBy),
     order: parseOrder(query.order),
+    ...parseDateFilter(query),
   };
 }
 
@@ -81,4 +82,24 @@ function parseOrder(input: unknown): SortOrder {
   const upper = value.toUpperCase();
   if (upper === 'ASC' || upper === 'DESC') return upper;
   throw new ValidationError('order must be ASC or DESC');
+}
+
+/** Reads optional from and to instants. Both ends are inclusive. */
+export function parseDateFilter(query: Request['query']): { from?: Date; to?: Date } {
+  const from = parseOptionalInstant(query.from, 'from');
+  const to = parseOptionalInstant(query.to, 'to');
+  if (from && to && from.getTime() > to.getTime()) {
+    throw new ValidationError('from must be before to');
+  }
+  return { from, to };
+}
+
+/** Parses one optional ISO datetime query value. */
+function parseOptionalInstant(input: unknown, field: string): Date | undefined {
+  const value = first(input);
+  if (value === undefined || value === '') return undefined;
+  if (typeof value !== 'string' || Number.isNaN(Date.parse(value))) {
+    throw new ValidationError(`Invalid ${field}`);
+  }
+  return new Date(value);
 }

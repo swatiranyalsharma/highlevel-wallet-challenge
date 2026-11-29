@@ -15,10 +15,14 @@ export class TransactionController {
 
   /** Handles GET /transactions/export and streams the CSV download. */
   exportCsv = async (req: Request, res: Response): Promise<void> => {
-    const stream = await this.transactions.openExport(res.locals.walletId ?? '');
+    const { stream, filename } = await this.transactions.openExport(
+      res.locals.walletId ?? '',
+      res.locals.from,
+      res.locals.to,
+    );
     res.status(200);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', 'attachment; filename="transactions.csv"');
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.write(this.transactions.csvHeader());
 
     /** Resumes the database stream after the HTTP response drains. */
