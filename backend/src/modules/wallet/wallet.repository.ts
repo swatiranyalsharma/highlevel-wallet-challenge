@@ -43,9 +43,9 @@ export class WalletRepository implements IWalletRepository {
   }
 
   /**
-   * Inserts a wallet row and returns its public id, or null when the Idempotency-Key is taken.
-   * A concurrent insert with the same key waits on the unique index until the first
-   * transaction commits (then this returns null) or rolls back (then this insert wins).
+   * Inserts a wallet row and returns its public id, or null when the username or the
+   * Idempotency-Key is taken. A concurrent insert with the same name or key waits on the unique
+   * index until the first transaction commits (then this returns null) or rolls back (then this insert wins).
    */
   async insert(session: IDbSession, name: string, balance: string, idempotencyKey?: string): Promise<string | null> {
     const publicId = randomUUID();
@@ -56,7 +56,7 @@ export class WalletRepository implements IWalletRepository {
       );
       return publicId;
     } catch (err) {
-      if (idempotencyKey && isDuplicateKey(err)) return null;
+      if (isDuplicateKey(err)) return null;
       throw err;
     }
   }
