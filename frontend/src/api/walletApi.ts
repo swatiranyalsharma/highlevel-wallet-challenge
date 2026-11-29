@@ -17,7 +17,7 @@ export type TransactResponse = {
 };
 
 /** Creates a wallet. Omits balance when the field is left blank. */
-export async function setupWallet(input: { name: string; balance?: string }): Promise<SetupResponse> {
+export async function setupWallet(input: { name: string; balance?: string }, idempotencyKey?: string): Promise<SetupResponse> {
   const payload: { name: string; balance?: string } = { name: input.name };
   if (input.balance !== undefined && input.balance.trim() !== '') {
     payload.balance = input.balance.trim();
@@ -25,6 +25,7 @@ export async function setupWallet(input: { name: string; balance?: string }): Pr
   const { data } = await request<SetupResponse>('/setup', {
     method: 'POST',
     body: JSON.stringify(payload),
+    headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
   });
   return data;
 }
@@ -39,10 +40,12 @@ export async function getWallet(id: string): Promise<Wallet> {
 export async function transact(
   walletId: string,
   input: { amount: string; description: string },
+  idempotencyKey?: string,
 ): Promise<TransactResponse> {
   const { data } = await request<TransactResponse>(`/transact/${encodeURIComponent(walletId)}`, {
     method: 'POST',
     body: JSON.stringify(input),
+    headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
   });
   return data;
 }

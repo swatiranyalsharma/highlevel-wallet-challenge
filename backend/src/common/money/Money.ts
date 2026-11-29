@@ -76,6 +76,11 @@ export class Money {
     return new Money(new Decimal(MAX_BALANCE_TEXT));
   }
 
+  /** Reports whether two amounts are equal, ignoring trailing zeros (1.5 equals 1.5000). */
+  equals(other: Money): boolean {
+    return this.value.eq(other.value);
+  }
+
   /** Reports whether this amount is strictly greater than another. */
   isGreaterThan(other: Money): boolean {
     return this.value.gt(other.value);

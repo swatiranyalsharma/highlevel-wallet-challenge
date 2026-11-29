@@ -13,6 +13,12 @@ function dbSsl(): boolean {
 
 export const env = {
   port: Number(process.env.PORT || 3000),
+  // Unset locally: the rate limiter then uses memory. On Railway, reference the Redis service's REDIS_URL.
+  redisUrl: process.env.REDIS_URL || '',
+  rateLimit: {
+    limit: Number(process.env.RATE_LIMIT_MAX || 1000),
+    windowMs: Number(process.env.RATE_LIMIT_WINDOW_MS || 60_000),
+  },
   db: {
     host: process.env.DB_HOST || process.env.MYSQLHOST || '127.0.0.1',
     port: Number(process.env.DB_PORT || process.env.MYSQLPORT || 3306),

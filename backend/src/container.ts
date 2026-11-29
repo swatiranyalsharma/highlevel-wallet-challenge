@@ -1,4 +1,7 @@
 import { pool, rawPool } from './config/db';
+import { env } from './config/env';
+import { redis } from './config/redis';
+import { createRateLimiter, RedisRateLimitStore } from './common/middleware/rateLimit';
 import { TransactionController } from './modules/transaction/transaction.controller';
 import { TransactionRepository } from './modules/transaction/transaction.repository';
 import { createTransactionRoutes } from './modules/transaction/transaction.routes';
@@ -20,5 +23,9 @@ export function createContainer() {
   return {
     walletRouter: createWalletRoutes(walletController),
     transactionRouter: createTransactionRoutes(transactionController),
+    rateLimiter: createRateLimiter({
+      ...env.rateLimit,
+      store: redis ? new RedisRateLimitStore(redis) : undefined,
+    }),
   };
 }

@@ -1,7 +1,8 @@
 import type { Request, Response } from 'express';
+import { StatusCodes } from 'http-status-codes';
 import type { TransactionCsvRow } from './transaction.types';
 import type { TransactionService } from './transaction.service';
-import { BalanceLimitError } from '../../common/errors';
+
 
 export class TransactionController {
   /** Receives the transaction service. */
@@ -11,7 +12,7 @@ export class TransactionController {
   list = async (_req: Request, res: Response): Promise<void> => {
     const result = await this.transactions.list(res.locals.listQuery!);
     res.setHeader('X-Total-Count', String(result.total));
-    res.status(200).json(result.transactions);
+    res.status(StatusCodes.OK).json(result.transactions);
   };
 
   /** Handles GET /transactions/export and streams the CSV download. */
@@ -21,7 +22,7 @@ export class TransactionController {
       res.locals.from,
       res.locals.to,
     );
-    res.status(200);
+    res.status(StatusCodes.OK);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
     res.write(this.transactions.csvHeader());

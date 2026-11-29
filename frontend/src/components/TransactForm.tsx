@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { ApiError } from '../api/client';
 import { transact } from '../api/walletApi';
@@ -6,6 +6,7 @@ import { useField } from '../hooks/useField';
 import { amountError, descriptionError } from '../utils/fields';
 import { Field } from './Field';
 import { useToast } from './Toast';
+import { isNetworkError, newIdempotencyKey } from '../utils/idempotency';
 
 type Direction = 'CREDIT' | 'DEBIT';
 
@@ -21,6 +22,8 @@ export function TransactForm({ walletId, onSuccess }: Props) {
   const description = useField(descriptionError);
   const [direction, setDirection] = useState<Direction>('CREDIT');
   const [loading, setLoading] = useState(false);
+  // One key per logical transaction: kept across retries of the same input, replaced on success or edit.
+  const pending = useRef<{ key: string; fingerprint: string } | null>(null);
 
   /** Submits the signed amount and toasts success or the insufficient-balance error. */
   async function onSubmit(event: FormEvent) {
@@ -29,18 +32,31 @@ export function TransactForm({ walletId, onSuccess }: Props) {
     description.touch();
     if (amount.invalid || description.invalid) return;
     setLoading(true);
+    const input = { amount: signedAmount(amount.value, direction), description: description.value.trim() };
+    const fingerprint = JSON.stringify(input);
+    if (!pending.current || pending.current.fingerprint !== fingerprint) {
+      pending.current = { key: newIdempotencyKey(), fingerprint };
+    }
+    const key = pending.current.key;
     try {
-      const result = await transact(walletId, {
-        amount: signedAmount(amount.value, direction),
-        description: description.value.trim(),
-      });
+      let result;
+      try {
+        result = await transact(walletId, input, key);
+      } catch (err) {
+        // The request may have reached the server; retry once with the same key so it can't apply twice.
+        if (!isNetworkError(err)) throw err;
+        result = await transact(walletId, input, key);
+      }
+      pending.current = null;
       amount.reset();
       description.reset();
       toast('ok', direction === 'CREDIT' ? 'Credit saved' : 'Debit saved');
       onSuccess(result.balance);
     } catch (err) {
       // 422 covers both "Insufficient balance" and "Balance limit exceeded"; the server message says which.
+      // A rejected request was rolled back, so the next attempt may use a fresh key.
       if (err instanceof ApiError) {
+        pending.current = null;
         toast('error', err.message);
       } else {
         toast('error', 'Could not reach the server');

@@ -34,11 +34,40 @@ export class TransactionRepository implements ITransactionRepository {
   /** Inserts one ledger row and returns its id. */
   async insert(session: IDbSession, input: NewTransaction): Promise<string> {
     const [result] = await this.connection(session).query<ResultSetHeader>(
-      `INSERT INTO transactions (wallet_id, amount, balance, description, type)
-       VALUES (?, ?, ?, ?, ?)`,
-      [input.walletId, input.amount, input.balance, input.description, input.type],
+      `INSERT INTO transactions (wallet_id, amount, balance, description, type, idempotency_key)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+      [input.walletId, input.amount, input.balance, input.description, input.type, input.idempotencyKey ?? null],
     );
     return String(result.insertId);
+  }
+
+  /**
+   * Loads the wallet's transaction created with this Idempotency-Key. FOR SHARE reads
+   * the latest committed row rather than this transaction's snapshot.
+   */
+  async findByIdempotencyKey(session: IDbSession, walletId: string, key: string): Promise<TransactionRecord | null> {
+    const [rows] = await this.connection(session).query<TransactionRow[]>(
+      `SELECT id, wallet_id, amount, balance, description, created_at, type
+       FROM transactions
+       WHERE wallet_id = ? AND idempotency_key = ?
+       FOR SHARE`,
+      [walletId, key],
+    );
+    return rows[0] ? mapTransaction(rows[0]) : null;
+  }
+
+  /** Loads a wallet's first transaction (the Setup credit), reading the latest committed row. */
+  async findFirstByWallet(session: IDbSession, walletId: string): Promise<TransactionRecord | null> {
+    const [rows] = await this.connection(session).query<TransactionRow[]>(
+      `SELECT id, wallet_id, amount, balance, description, created_at, type
+       FROM transactions
+       WHERE wallet_id = ?
+       ORDER BY id ASC
+       LIMIT 1
+       FOR SHARE`,
+      [walletId],
+    );
+    return rows[0] ? mapTransaction(rows[0]) : null;
   }
 
   /** Counts transactions for a wallet, optionally inside a datetime range. */
