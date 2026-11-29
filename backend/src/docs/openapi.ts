@@ -16,9 +16,10 @@ const money = {
 
 const walletId = {
   type: 'string',
-  pattern: '^[1-9]\\d*$',
-  description: 'Positive integer wallet id.',
-  example: '1',
+  format: 'uuid',
+  pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$',
+  description: 'Public wallet id (random UUID) returned by POST /setup.',
+  example: '7c9e6679-7425-40de-944b-e07fc1f90ae7',
 } as const;
 
 export const openApiSpec = {
@@ -170,7 +171,7 @@ export const openApiSpec = {
         type: 'object',
         required: ['id', 'balance', 'name', 'date'],
         properties: {
-          id: { type: 'string', example: '1' },
+          id: { type: 'string', format: 'uuid', example: '7c9e6679-7425-40de-944b-e07fc1f90ae7' },
           balance: { type: 'number', example: 10.5 },
           name: { type: 'string', example: 'Ada' },
           date: { type: 'string', format: 'date-time' },
@@ -182,7 +183,7 @@ export const openApiSpec = {
           {
             type: 'object',
             required: ['transactionId'],
-            properties: { transactionId: { type: 'string', example: '1' } },
+            properties: { transactionId: { type: 'string', format: 'uuid', example: '5b2f8d3a-91c4-4e6b-8a0f-2d7e1c4b9a63' } },
           },
         ],
       },
@@ -191,15 +192,15 @@ export const openApiSpec = {
         required: ['balance', 'transactionId'],
         properties: {
           balance: { type: 'number', example: 9.25 },
-          transactionId: { type: 'string', example: '2' },
+          transactionId: { type: 'string', format: 'uuid', example: 'e1a4c7f0-3b8d-4f2a-9c65-8d0b7e3f1a24' },
         },
       },
       Transaction: {
         type: 'object',
         required: ['id', 'walletId', 'amount', 'balance', 'description', 'date', 'type'],
         properties: {
-          id: { type: 'string' },
-          walletId: { type: 'string' },
+          id: { type: 'string', format: 'uuid', example: 'e1a4c7f0-3b8d-4f2a-9c65-8d0b7e3f1a24' },
+          walletId: { type: 'string', format: 'uuid', example: '7c9e6679-7425-40de-944b-e07fc1f90ae7' },
           amount: { type: 'number', example: -1.25 },
           balance: { type: 'number', example: 9.25 },
           description: { type: 'string' },

@@ -1,11 +1,15 @@
-import type { ResultSetHeader, RowDataPacket } from 'mysql2';
+import { randomUUID } from 'crypto';
+import type { RowDataPacket } from 'mysql2';
 import type { Pool } from 'mysql2/promise';
 import { BalanceLimitError, InsufficientBalanceError } from '../../common/errors';
 import { DbSession } from '../../config/db';
 import type { IDbSession, IWalletRepository, WalletRecord } from './wallet.types';
 
+/** Wallet columns as the API sees them: the public UUID is returned as id. */
+const WALLET_COLUMNS = 'public_id AS id, name, balance, created_at';
+
 type WalletRow = RowDataPacket & {
-  id: number | string;
+  id: string;
   name: string;
   balance: string;
   created_at: Date | string;
@@ -39,17 +43,18 @@ export class WalletRepository implements IWalletRepository {
   }
 
   /**
-   * Inserts a wallet row and returns its id, or null when the Idempotency-Key is taken.
+   * Inserts a wallet row and returns its public id, or null when the Idempotency-Key is taken.
    * A concurrent insert with the same key waits on the unique index until the first
    * transaction commits (then this returns null) or rolls back (then this insert wins).
    */
   async insert(session: IDbSession, name: string, balance: string, idempotencyKey?: string): Promise<string | null> {
+    const publicId = randomUUID();
     try {
-      const [result] = await this.connection(session).query<ResultSetHeader>(
-        'INSERT INTO wallets (name, balance, idempotency_key) VALUES (?, ?, ?)',
-        [name, balance, idempotencyKey ?? null],
+      await this.connection(session).query(
+        'INSERT INTO wallets (public_id, name, balance, idempotency_key) VALUES (?, ?, ?, ?)',
+        [publicId, name, balance, idempotencyKey ?? null],
       );
-      return String(result.insertId);
+      return publicId;
     } catch (err) {
       if (idempotencyKey && isDuplicateKey(err)) return null;
       throw err;
@@ -62,16 +67,16 @@ export class WalletRepository implements IWalletRepository {
    */
   async findByIdempotencyKey(session: IDbSession, key: string): Promise<WalletRecord | null> {
     const [rows] = await this.connection(session).query<WalletRow[]>(
-      'SELECT id, name, balance, created_at FROM wallets WHERE idempotency_key = ? FOR SHARE',
+      `SELECT ${WALLET_COLUMNS} FROM wallets WHERE idempotency_key = ? FOR SHARE`,
       [key],
     );
     return rows[0] ? mapWallet(rows[0]) : null;
   }
 
-  /** Loads one wallet by id, or null when it does not exist. */
+  /** Loads one wallet by public id, or null when it does not exist. */
   async findById(id: string): Promise<WalletRecord | null> {
     const [rows] = await this.pool.query<WalletRow[]>(
-      'SELECT id, name, balance, created_at FROM wallets WHERE id = ?',
+      `SELECT ${WALLET_COLUMNS} FROM wallets WHERE public_id = ?`,
       [id],
     );
     return rows[0] ? mapWallet(rows[0]) : null;
@@ -80,7 +85,7 @@ export class WalletRepository implements IWalletRepository {
   /** Loads a wallet on the same connection that just inserted it. */
   async findInSession(session: IDbSession, id: string): Promise<WalletRecord | null> {
     const [rows] = await this.connection(session).query<WalletRow[]>(
-      'SELECT id, name, balance, created_at FROM wallets WHERE id = ?',
+      `SELECT ${WALLET_COLUMNS} FROM wallets WHERE public_id = ?`,
       [id],
     );
     return rows[0] ? mapWallet(rows[0]) : null;
@@ -89,7 +94,7 @@ export class WalletRepository implements IWalletRepository {
   /** Locks the wallet row and returns its balance so concurrent debits wait. */
   async lockBalance(session: IDbSession, id: string): Promise<string | null> {
     const [rows] = await this.connection(session).query<RowDataPacket[]>(
-      'SELECT balance FROM wallets WHERE id = ? FOR UPDATE',
+      'SELECT balance FROM wallets WHERE public_id = ? FOR UPDATE',
       [id],
     );
     if (rows.length === 0) return null;
@@ -98,7 +103,7 @@ export class WalletRepository implements IWalletRepository {
 
   /** Saves the new wallet balance. */
   async updateBalance(session: IDbSession, id: string, balance: string): Promise<void> {
-    await this.connection(session).query('UPDATE wallets SET balance = ? WHERE id = ?', [balance, id]);
+    await this.connection(session).query('UPDATE wallets SET balance = ? WHERE public_id = ?', [balance, id]);
   }
 
   /** Returns the MySQL connection hidden inside a session. */
@@ -111,7 +116,7 @@ export class WalletRepository implements IWalletRepository {
 /** Maps a wallets table row to a wallet record. */
 function mapWallet(row: WalletRow): WalletRecord {
   return {
-    id: String(row.id),
+    id: row.id,
     name: row.name,
     balance: String(row.balance),
     createdAt: row.created_at,

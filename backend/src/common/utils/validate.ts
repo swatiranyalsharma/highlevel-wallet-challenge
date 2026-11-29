@@ -2,11 +2,13 @@ import type { Request } from 'express';
 import { ValidationError } from '../errors';
 import type { ListTransactionsQuery, SortBy, SortOrder } from '../../types';
 
-/** Accepts a positive integer wallet id and rejects anything else. */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** Accepts a wallet's public UUID (any letter case) and returns it lowercased. */
 export function parseWalletId(input: unknown): string {
   const value = Array.isArray(input) ? input[0] : input;
-  const raw = typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : '';
-  if (!/^[1-9]\d*$/.test(raw)) throw new ValidationError('Invalid wallet id');
+  const raw = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (!UUID_PATTERN.test(raw)) throw new ValidationError('Invalid wallet id');
   return raw;
 }
 

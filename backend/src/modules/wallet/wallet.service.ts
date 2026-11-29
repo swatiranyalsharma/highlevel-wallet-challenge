@@ -2,6 +2,7 @@ import { BalanceLimitError, IdempotencyConflictError, NotFoundError, Insufficien
 import { Money } from '../../common/money';
 import { toIso } from '../../common/utils/date';
 import { parseDescription, parseName } from '../../common/utils/validate';
+import type { IOutboxRepository } from '../events/events.types';
 import type { ITransactionRepository } from '../transaction/transaction.types';
 import type {
   Idempotent,
@@ -16,10 +17,11 @@ import type {
 } from './wallet.types';
 
 export class WalletService {
-  /** Receives the wallet and transaction repositories. */
+  /** Receives the wallet, transaction and outbox repositories. */
   constructor(
     private readonly wallets: IWalletRepository,
     private readonly transactions: ITransactionRepository,
+    private readonly outbox: IOutboxRepository,
   ) {}
 
   /**
@@ -81,6 +83,12 @@ export class WalletService {
     // Re-read for created_at, which MySQL sets.
     const wallet = await this.wallets.findInSession(session, walletId);
     if (!wallet) throw new Error(`Wallet ${walletId} missing right after insert`);
+    // Same transaction as the wallet: the event exists only if the wallet committed.
+    await this.outbox.add(session, {
+      type: 'WalletCreated',
+      aggregateId: walletId,
+      payload: { walletId, name: wallet.name, balance: balance.toFixed(), transactionId },
+    });
     return toSetupResponse(wallet, transactionId, balance);
   }
 
@@ -128,6 +136,19 @@ export class WalletService {
       description: input.description,
       type: input.amount.isPositive() ? 'CREDIT' : 'DEBIT',
       idempotencyKey: input.idempotencyKey,
+    });
+    // Same transaction as the balance update. A replay returns early above, so it emits nothing.
+    await this.outbox.add(session, {
+      type: 'TransactionCreated',
+      aggregateId: input.walletId,
+      payload: {
+        transactionId,
+        walletId: input.walletId,
+        amount: input.amount.toFixed(),
+        balance: next.toFixed(),
+        type: input.amount.isPositive() ? 'CREDIT' : 'DEBIT',
+        description: input.description,
+      },
     });
     return { balance: next.toNumber(), transactionId };
   }

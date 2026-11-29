@@ -1,321 +1,358 @@
-# Wallet
+# Wallet Management System
 
-This is a HighLevel full-stack hiring assignment. A Node.js API stores money in MySQL, and a React app creates a wallet, records credits and debits, and lists transactions.
+A full-stack wallet application built for the HighLevel Full Stack Dev Hiring Challenge. It provides APIs to create wallets, credit or debit money, view transaction history, and export transactions as CSV, plus a 2-page React UI.
 
-Money is stored as `DECIMAL(19,4)`. Amounts are checked in Node with a `Money` class around `decimal.js` before they are written. Concurrent spends on the same wallet are serialized with `SELECT ... FOR UPDATE`.
+**Tech stack:** Node.js, Express, TypeScript, MySQL 8, React (Vite), decimal.js, Redis (optional).
 
-## Hosted
+## 1. Hosted application
 
-There is no login on either service.
-
-| | URL |
+| Service | URL |
 | --- | --- |
-| UI | https://web-production-c1a55ddc.up.railway.app |
-| API | https://api-production-23d4c775.up.railway.app |
-| Swagger | https://api-production-23d4c775.up.railway.app/docs/ |
+| Frontend (UI) | https://web-production-c1a55ddc.up.railway.app |
+| Swagger (try every endpoint live) | https://api-production-23d4c775.up.railway.app/docs/ |
+| Health check | https://api-production-23d4c775.up.railway.app/health |
 
-The API creates the tables from `schema.sql` on startup. Railway project: `highlevel-wallet` (services `MySQL`, `api`, `web`).
+There is no authentication on the hosted APIs, as the brief requires. A wallet is identified by its id, a random UUID that cannot be guessed.
 
-## Code layout
+## 2. API endpoints
 
-```
-backend/src/
-  modules/wallet/         controller, service, repository, routes, types
-  modules/transaction/    list and CSV export
-  common/errors/          HttpError, ValidationError, NotFoundError, InsufficientBalanceError, BalanceLimitError
-  common/middleware/      error handler, no-store, rate limiter, Idempotency-Key, request checks that run before controllers
-  common/utils/           date, CSV, input and Idempotency-Key parsing helpers
-  common/money/           Money value class
-  config/                 env, MySQL pool, schema startup, optional Redis client
-  container.ts            wires pool → repository → service → controller
-  app.ts                  Express setup
-  server.ts               listens on PORT
-frontend/src/
-  api/                    walletApi.ts, transactionApi.ts
-  pages/                  WalletPage, TransactionsPage
-  components/             SetupForm, TransactForm, TxnTable
-  hooks/                  useWallet, useTransactions
-  utils/                  formatMoney, formatDate, Idempotency-Key generation
+All examples call the hosted API. Locally, replace the base URL with `http://localhost:3000`.
+
+```bash
+API=https://api-production-23d4c775.up.railway.app
 ```
 
-`src/types.ts` holds the repository interfaces and the DTO types. The MySQL pool is the only module-level singleton. Everything else is constructed in `createContainer()`.
+Request and response bodies are JSON. Field names follow the brief exactly. Ids are random UUID strings (see 4.2, *Public ids*) and `date` is an ISO timestamp (a serialized JS `Date`). The brief's field list says `_id: Transaction id` while its JSON examples use `id`; the API returns `id` to match every example.
 
-## Setup
+### 2.1 Create wallet: `POST /setup`
 
-Requirements: Node.js 22+, MySQL 8.
+```bash
+curl -s -X POST $API/setup \
+  -H "Content-Type: application/json" \
+  -d '{"balance": 20.5612, "name": "Hello world"}'
+```
 
-Create the database and tables:
+```json
+{ "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "balance": 20.5612, "transactionId": "5b2f8d3a-91c4-4e6b-8a0f-2d7e1c4b9a63", "name": "Hello world", "date": "2026-11-29T10:30:00.123Z" }
+```
+
+- `name`: required, trimmed, 1–100 characters.
+- `balance`: optional, defaults to `0`, non-negative, at most 4 decimal places.
+- The wallet and its `Setup` credit transaction are created in one database transaction.
+
+The remaining examples use the returned id:
+
+```bash
+WALLET=7c9e6679-7425-40de-944b-e07fc1f90ae7
+```
+
+### 2.2 Credit or debit: `POST /transact/:walletId`
+
+```bash
+# Credit
+curl -s -X POST $API/transact/$WALLET \
+  -H "Content-Type: application/json" \
+  -d '{"amount": 2.4, "description": "Recharge"}'
+
+# Debit, with an optional Idempotency-Key for safe retries
+curl -s -X POST $API/transact/$WALLET \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: 3f1c2a9e-7b4d-4c8e-9a21-5d6e7f8a9b01" \
+  -d '{"amount": -1.25, "description": "Coffee"}'
+```
+
+```json
+{ "balance": 21.7112, "transactionId": "e1a4c7f0-3b8d-4f2a-9c65-8d0b7e3f1a24" }
+```
+
+- Positive amount = credit, negative = debit, zero is rejected, at most 4 decimal places.
+- `description`: required, trimmed, 1–255 characters.
+- Rejected with 422 if the balance would go negative, or a credit would exceed the 10,000,000,000.0000 cap.
+
+### 2.3 Get wallet: `GET /wallet/:id`
+
+```bash
+curl -s $API/wallet/$WALLET
+```
+
+```json
+{ "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "balance": 21.7112, "name": "Hello world", "date": "2026-11-29T10:30:00.123Z" }
+```
+
+### 2.4 List transactions: `GET /transactions?walletId=&skip=&limit=`
+
+```bash
+curl -s -i "$API/transactions?walletId=$WALLET&skip=0&limit=10"
+curl -s "$API/transactions?walletId=$WALLET&skip=0&limit=10&sortBy=amount&order=ASC"
+```
+
+```json
+[
+  { "id": "e1a4c7f0-3b8d-4f2a-9c65-8d0b7e3f1a24", "walletId": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "amount": -1.25, "balance": 21.7112, "description": "Coffee", "date": "2026-11-29T10:32:00.456Z", "type": "DEBIT" },
+  { "id": "9d4e2b71-6a3c-4f85-b0e9-1c7a5d3f8e42", "walletId": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "amount": 2.4, "balance": 22.9612, "description": "Recharge", "date": "2026-11-29T10:31:00.789Z", "type": "CREDIT" },
+  { "id": "5b2f8d3a-91c4-4e6b-8a0f-2d7e1c4b9a63", "walletId": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "amount": 20.5612, "balance": 20.5612, "description": "Setup", "date": "2026-11-29T10:30:00.123Z", "type": "CREDIT" }
+]
+```
+
+| Query parameter | Meaning | Default |
+| --- | --- | --- |
+| `walletId` | Required | — |
+| `skip` | Records to skip | `0` |
+| `limit` | Records to return (max 100) | `10` |
+| `sortBy` | `date` or `amount` (extra, for the UI) | `date` |
+| `order` | `ASC` or `DESC` (extra, for the UI) | `DESC` (most recent first) |
+
+The response is a plain array, as the brief requires. The total count is in the `X-Total-Count` header, used by the UI for pagination.
+
+### 2.5 Export CSV: `GET /transactions/export?walletId=`
+
+```bash
+curl -s -OJ "$API/transactions/export?walletId=$WALLET"
+```
+
+Columns: `Date, Description, Type, Amount, Balance`. All transactions are streamed, so large exports use constant memory. Descriptions starting with `= + - @` are escaped so spreadsheets don't run them as formulas.
+
+### 2.6 Status codes
+
+| Status | Meaning |
+| --- | --- |
+| 200 | Success |
+| 400 | Invalid body, query parameter, wallet id (not a UUID) or `Idempotency-Key` |
+| 404 | Wallet not found (a well-formed UUID that matches no wallet) |
+| 422 | Insufficient balance, balance limit exceeded, or `Idempotency-Key` reused with a different body |
+| 429 | Rate limit exceeded (per IP, or per wallet on `/transact`); see `Retry-After` |
+| 500 | Unexpected server error |
+
+## 3. Project setup
+
+### Prerequisites
+
+- Node.js 22+
+- MySQL 8+
+- Redis (optional: shared rate limits and event streams across instances)
+
+### Clone
+
+```bash
+git clone https://github.com/swatiranyalsharma/highlevel-wallet-challenge.git
+cd highlevel-wallet-challenge
+```
+
+### Database
 
 ```bash
 mysql -u root -p < schema.sql
 ```
 
-`schema.sql` creates the `wallet` database and the `wallets` and `transactions` tables. You can skip this step: the API applies `schema.sql` on startup. It also adds the `idempotency_key` columns to an existing database that does not have them yet.
+Creates the `wallet` database with the `wallets`, `transactions` and `outbox_events` tables.
 
 ### Backend
 
 ```bash
 cd backend
-cp .env.example .env
+cp .env.example .env     # set DB_PASSWORD
 npm install
-npm run dev
+npm run dev              # http://localhost:3000, Swagger at /docs
 ```
 
-The API listens on port **3000**.
-
-| Variable | Meaning | Example |
+| Variable | Description | Default |
 | --- | --- | --- |
-| `PORT` | HTTP port | `3000` |
-| `DB_HOST` | MySQL host | `127.0.0.1` |
-| `DB_PORT` | MySQL port | `3306` |
-| `DB_USER` | MySQL user | `root` |
-| `DB_PASSWORD` | MySQL password | |
+| `PORT` | API port | `3000` |
+| `DB_HOST` / `DB_PORT` | MySQL host and port | `127.0.0.1` / `3306` |
+| `DB_USER` / `DB_PASSWORD` | MySQL credentials | `root` / empty |
 | `DB_NAME` | Database name | `wallet` |
-| `DB_SSL` | `true` only for a public MySQL host that needs TLS | |
-| `REDIS_URL` | Optional. Shares rate-limit counters across API instances. Unset = in-memory counters | |
-| `RATE_LIMIT_MAX` | Requests allowed per IP per window | `1000` |
-| `RATE_LIMIT_WINDOW_MS` | Rate-limit window in milliseconds | `60000` |
+| `DB_SSL` | `true` for a public MySQL host that needs TLS | auto for Railway |
+| `REDIS_URL` | Optional. Unset = in-memory rate limits and console event log | empty |
+| `RATE_LIMIT_MAX` | Requests per IP per window | `1000` |
+| `WALLET_RATE_LIMIT_MAX` | `POST /transact` requests per wallet per window | `120` |
+| `RATE_LIMIT_WINDOW_MS` | Rate-limit window | `60000` |
+| `OUTBOX_RELAY` | `api` runs the event relay in the API process; `worker` leaves it to `npm run worker` | `api` |
+| `OUTBOX_SHARDS` / `OUTBOX_BATCH_SIZE` / `OUTBOX_INTERVAL_MS` | Relay partitions, batch size, poll interval | `1` / `100` / `500` |
+
+Production build: `npm run build && npm start`. Optional separate relay: `npm run worker` (dev) or `npm run start:worker`.
 
 ### Frontend
 
 ```bash
 cd frontend
-cp .env.example .env
+cp .env.example .env     # VITE_API_URL=http://localhost:3000
 npm install
-npm run dev
+npm run dev              # http://localhost:5173
 ```
 
-The UI listens on port **5173**. `VITE_API_URL` is the API origin, default `http://localhost:3000`.
+The wallet id is saved in `localStorage` under `walletId`, so revisiting the page reopens the same wallet.
 
-Open http://localhost:5173. The wallet id is stored in `localStorage` under `walletId`.
+## 4. Database and query design
 
-### Production-style API start
+### 4.1 Why MySQL
 
-```bash
-cd backend
-npm run build
-npm start
-```
+Wallets need exact money, all-or-nothing writes and safe concurrent updates.
 
-## Commands to run both
+| Need | MySQL | MongoDB | Firestore |
+| --- | --- | --- | --- |
+| Exact money | Native `DECIMAL` | `Decimal128` or integer minor units | Integer storage by hand |
+| Concurrent updates | Row-level `SELECT … FOR UPDATE` | Atomic updates / transactions | Transactions that retry under contention |
+| All-or-nothing writes | ACID transactions by default | Multi-document transactions need a replica set | Supported, with limits |
+| Integrity in the database | Foreign keys, `CHECK` constraints | Application-level only | Application-level only |
+| Sort, page, export | SQL + composite indexes | Aggregation + indexes | Limited query flexibility |
 
-Terminal 1:
+### 4.2 Schema
 
-```bash
-cd backend && npm run dev
-```
+**`wallets`**: `id` (PK), `public_id` (`UNIQUE`), `name`, `balance DECIMAL(19,4)`, `created_at TIMESTAMP(3)`, `idempotency_key` (optional, `UNIQUE`). `CHECK (balance >= 0)`.
 
-Terminal 2:
+**`transactions`** (insert-only ledger): `id` (PK), `public_id` (`UNIQUE`), `wallet_id` (FK → `wallets.id`), signed `amount DECIMAL(19,4)`, `balance` after the transaction, `description`, `type` (`CREDIT`/`DEBIT`), `created_at TIMESTAMP(3)`, `idempotency_key` (optional, `UNIQUE (wallet_id, idempotency_key)`). There is no `CHECK (amount <> 0)` because a zero-balance setup still records a `Setup` row; `/transact` rejects zero in code.
 
-```bash
-cd frontend && npm run dev
-```
+**`outbox_events`**: events (`WalletCreated`, `TransactionCreated`) written in the same transaction as the money; see 5.3.
 
-## API
+`created_at` has millisecond precision so same-second transactions still sort in real order.
 
-Interactive docs for every endpoint are at http://localhost:3000/docs while the API is running.
+**Public ids.** The API never returns the `AUTO_INCREMENT` keys. Every wallet and transaction also has a `public_id`: a random v4 UUID (`crypto.randomUUID()`) that the API returns as `id`, `walletId` and `transactionId`.
 
-Errors are JSON: `{ "error": "message" }`.
+- There is no auth, so the wallet id is what gates access. Sequential ids (`/wallet/1`, `/wallet/2`, …) would let anyone walk every wallet; a v4 UUID has 122 random bits and cannot be guessed.
+- Sequential ids also reveal volume (wallet `5231` means about 5,231 wallets).
+- The internal `BIGINT` key stays the primary key, so foreign keys, index size and the `id` tie-break in sorting are unchanged. Repositories map between the two; services and controllers only see the public id.
+- The API accepts ids in any letter case and returns them lowercase. A malformed id is `400`; a well-formed unknown one is `404`.
+- On startup, databases created before this column existed get it added and filled with random UUIDs.
 
-| Status | When |
+### 4.3 Queries and indexes
+
+| Index | Serves |
 | --- | --- |
-| 400 | Invalid body or query (bad amount, missing name, zero transaction amount) |
-| 404 | Wallet does not exist |
-| 422 | Debit would make the balance negative (`Insufficient balance`), a credit would take it above 10,000,000,000.0000 (`Balance limit exceeded`), or an `Idempotency-Key` was reused with a different body |
-| 429 | Rate limit exceeded. `Retry-After` says how many seconds to wait |
-| 500 | Unexpected failure |
+| `(wallet_id, created_at, id)` | List by wallet, sorted by date |
+| `(wallet_id, amount, id)` | List by wallet, sorted by amount |
+| `UNIQUE (wallet_id, idempotency_key)` | Idempotent replay lookup |
+| `UNIQUE (public_id)` on both tables | Lookup by the id the API returns |
 
-Ids are strings. `amount` and `balance` are JSON numbers. `date` is an ISO-8601 string.
+- Every list query ends with the internal `id` as a tie-break, so ordering is deterministic and offset pages never overlap. (The public UUIDs are random, so they are never used for ordering.)
+- Sort column and direction come from a fixed whitelist; values are always bound parameters, so there is no SQL injection through sorting.
+- `GET /transactions` runs the page query and the count in parallel.
 
-### `POST /setup`
+### 4.4 Monetary precision
 
-Body: `{ "balance"?: number | string, "name": string }`
+- Stored as `DECIMAL(19,4)`: exact, 4 decimal places.
+- All arithmetic uses a `Money` value class around `decimal.js`, never JavaScript floats (`0.1 + 0.2` is exactly `0.3`).
+- Input must match `^-?\d+(\.\d{1,4})?$`; `NaN`, `Infinity` and more than 4 decimals are rejected.
+- The driver reads `DECIMAL` as strings (`decimalNumbers: false`), and writes use `toFixed(4)`.
+- Responses use JSON numbers as the brief asks. JSON numbers are exact to 15 significant digits, so balances are capped at 10,000,000,000.0000 (11 + 4 digits) to guarantee the API never returns a rounded value.
 
-`name` is required, trimmed, 1–100 characters. `balance` is optional and defaults to `0`. It must be `>= 0` and have at most 4 decimal places.
+### 4.5 Concurrency (race conditions)
 
-Optional header: `Idempotency-Key`. See [Idempotency](#idempotency).
+`POST /transact/:walletId` runs in one database transaction:
 
-The wallet row and the opening transaction are inserted in one database transaction. The transaction amount equals the opening balance, `balance` is that same value, `description` is `Setup`, and `type` is `CREDIT`.
+1. `BEGIN`
+2. `SELECT balance FROM wallets WHERE public_id = ? FOR UPDATE`: locks this wallet row
+3. Replay if the `Idempotency-Key` was already used (see 4.6)
+4. Compute the new balance with `Money`; 422 if negative or above the cap
+5. `UPDATE wallets`, `INSERT INTO transactions`, `INSERT INTO outbox_events`
+6. `COMMIT` (any error rolls back)
 
-```bash
-curl -s -X POST http://localhost:3000/setup \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"Ada","balance":"25.5000"}'
-```
+A second request on the same wallet waits for the lock, then reads the committed balance, so there are no lost updates and no overdrafts. Other wallets are not blocked. `CHECK (balance >= 0)` is a database backstop.
 
-```json
-{
-  "id": "1",
-  "balance": 25.5,
-  "transactionId": "1",
-  "name": "Ada",
-  "date": "2026-11-27T18:30:00.000Z"
-}
-```
+### 4.6 Idempotency
 
-### `POST /transact/:walletId`
-
-Body: `{ "amount": number | string, "description": string }`
-
-A positive amount is a credit. A negative amount is a debit. Zero is rejected. At most 4 decimal places. `description` is required, trimmed, 1–255 characters.
-
-Optional header: `Idempotency-Key`. See [Idempotency](#idempotency).
-
-```bash
-curl -s -X POST http://localhost:3000/transact/1 \
-  -H 'Content-Type: application/json' \
-  -d '{"amount":"-1.2500","description":"Coffee"}'
-```
-
-```json
-{ "balance": 24.25, "transactionId": "2" }
-```
-
-### `GET /transactions`
-
-Query: `walletId` (required), `skip` (default `0`), `limit` (default `10`, capped at `100`), `sortBy` (`date` or `amount`, default `date`), `order` (`ASC` or `DESC`, default `DESC`).
-
-`sortBy=date` orders by `created_at`. Ties are broken by `id` in the same direction as `order`, so the `(wallet_id, column, id)` index is read in order without an extra sort. Sort column and direction come from a fixed whitelist and are never taken raw from the query string.
-
-The response is an array. The `X-Total-Count` header is the number of transactions for that wallet. CORS exposes that header so the UI can paginate.
-
-```bash
-curl -s -D - 'http://localhost:3000/transactions?walletId=1&skip=0&limit=10&sortBy=date&order=DESC'
-```
-
-```json
-[
-  {
-    "id": "2",
-    "walletId": "1",
-    "amount": -1.25,
-    "balance": 24.25,
-    "description": "Coffee",
-    "date": "2026-11-27T18:31:00.000Z",
-    "type": "DEBIT"
-  }
-]
-```
-
-### `GET /wallet/:id`
-
-```bash
-curl -s http://localhost:3000/wallet/1
-```
-
-```json
-{ "id": "1", "balance": 24.25, "name": "Ada", "date": "2026-11-27T18:30:00.000Z" }
-```
-
-### `GET /transactions/export?walletId=`
-
-Streams a CSV file. Columns: `Date`, `Description`, `Type`, `Amount`, `Balance`.
-
-```bash
-curl -s -OJ 'http://localhost:3000/transactions/export?walletId=1'
-```
-
-## Schema
-
-`wallets` holds one row per wallet: `id`, `name`, `balance DECIMAL(19,4)`, `created_at`, and an optional `idempotency_key` (`UNIQUE`). A `CHECK` constraint rejects a negative balance.
-
-`transactions` is insert-only history: `wallet_id`, signed `amount`, running `balance`, `description`, `type` (`CREDIT` or `DEBIT`), `created_at`, and an optional `idempotency_key` (`UNIQUE (wallet_id, idempotency_key)`). `wallet_id` references `wallets(id)`. Indexes on `(wallet_id, created_at, id)` and `(wallet_id, amount, id)` match the list sorts.
-
-There is no `CHECK (amount <> 0)`. A setup with balance `0` still needs a `Setup` row. `/transact` rejects zero in application code.
-
-## Idempotency
-
-A client that times out cannot tell whether its request reached the server. Retrying could charge the wallet twice. `POST /setup` and `POST /transact/:walletId` accept an optional `Idempotency-Key` header so a retry is safe:
-
-```bash
-curl -s -X POST http://localhost:3000/transact/1 \
-  -H 'Content-Type: application/json' \
-  -H 'Idempotency-Key: 3f1c2a9e-7b4d-4c8e-9a21-5d6e7f8a9b01' \
-  -d '{"amount":"-1.2500","description":"Coffee"}'
-```
+`POST /setup` and `POST /transact/:walletId` accept an optional `Idempotency-Key` header, so a client that times out can retry safely.
 
 | Request | Result |
 | --- | --- |
 | New key | Runs normally |
-| Same key, same body | Nothing new is written. Returns the first response with header `Idempotent-Replayed: true` |
+| Same key, same body | Nothing new is written; returns the first response with `Idempotent-Replayed: true` |
 | Same key, different body | 422 |
-| No key | Runs normally; retries are not deduplicated |
+| No key | Runs normally |
 
-The UI generates a UUID per submission and reuses it if the request fails with a network error.
+The key is stored on the row the request creates, in the same transaction as the money, behind a unique index. The key and the money therefore commit or roll back together, which a separate store like Redis cannot guarantee. Failed requests roll back and store nothing, so they can be retried with the same key. The UI generates a UUID per submission and reuses it on a network-error retry.
 
-### How it works
+### 4.7 Rate limiting
 
-The key is stored on the row the request creates, behind a `UNIQUE` constraint.
+Fixed-window limits, with counters in Redis when `REDIS_URL` is set (an atomic `INCR` + `PEXPIRE` script shared by all instances), otherwise in memory. If Redis is unreachable, each instance falls back to memory instead of failing requests.
 
-| Endpoint | Column | Constraint |
-| --- | --- | --- |
-| `POST /setup` | `wallets.idempotency_key` | `UNIQUE (idempotency_key)` |
-| `POST /transact/:walletId` | `transactions.idempotency_key` | `UNIQUE (wallet_id, idempotency_key)` |
-
-`POST /transact/:walletId`, inside the same database transaction as the money movement:
-
-1. `SELECT ... FOR UPDATE` locks the wallet row. Requests for one wallet now run one at a time, so a retry waits for the first request to finish.
-2. Look up a transaction for this wallet with this key.
-3. If one exists, compare its `amount` and `description` with the request. Different → 422. Same → return its `id` and its stored `balance`, which is the balance after that transaction, so the replay matches the first response.
-4. Otherwise apply the transaction and insert the row with the key. The unique index is a backstop: a duplicate can never commit.
-
-`POST /setup` has no existing row to lock, so the unique index does the work. The `INSERT INTO wallets` carries the key. A concurrent request with the same key waits on the index until the first one commits; it then gets a duplicate-key error, reads the existing wallet and its Setup row, and replays them (or returns 422 if `name` or `balance` differ). If the first one rolls back, the second insert simply succeeds.
-
-The key and the money are written in one transaction, so they commit or roll back together. A crash can never leave money moved without its key, or a key saved without its money.
-
-A failed request (for example 422 `Insufficient balance`) rolls back and stores nothing. Retrying it with the same key runs it again. Only successful responses are replayed.
-
-## Rate limiting
-
-Every route except `/health` is limited per client IP: `RATE_LIMIT_MAX` requests per `RATE_LIMIT_WINDOW_MS` (default 1000 per minute). Each response carries `X-RateLimit-Limit` and `X-RateLimit-Remaining`. Over the limit, the API returns 429 with `Retry-After`.
-
-Counters live in memory by default, which is correct for one instance. With `REDIS_URL` set, all instances share one counter in Redis (an atomic `INCR` + `PEXPIRE` script). If Redis is unreachable, each instance falls back to its own in-memory counter instead of failing requests.
-
-## Why MySQL
-
-| Need | MySQL | MongoDB | Firebase (Firestore) |
+| Limit | Key | Default | Headers |
 | --- | --- | --- | --- |
-| Exact money | `DECIMAL(19,4)` is exact | Needs `Decimal128` or integer minor units, plus conversion code | Numbers are floating point; you would store integers yourself |
-| No lost updates | `SELECT ... FOR UPDATE` locks the wallet row | Possible with `$inc` and a balance filter, but easy to get wrong | Transactions exist, but they retry under contention |
-| All-or-nothing writes | `BEGIN` / `COMMIT` is the default | Multi-document transactions need a replica set | Supported, with different limits |
-| Rules in the database | Foreign keys and `CHECK (balance >= 0)` | No foreign keys; validation is weaker | No constraints; rules live only in code |
-| Sort, page, export | SQL plus an index | `skip` / `limit` works | Offset pagination and sorting are awkward |
+| Every route except `/health` | Client IP | 1000 / min | `X-RateLimit-*` |
+| `POST /transact/:walletId` | Wallet id | 120 / min | `X-Wallet-RateLimit-*` |
 
-## Precision
+IPs change on reconnect and are shared behind NAT, so the per-IP limit is only a coarse flood guard; the per-wallet limit is stable across networks. With auth, production limits would key on the user or API key.
 
-- The API accepts a number or a numeric string matching `^-?\d+(\.\d{1,4})?$`.
-- `NaN`, `Infinity`, more than 4 decimal places, and absolute values above `1,000,000,000` are rejected.
-- All addition uses the `Money` class (`common/money`), which wraps `decimal.js`. Values are stored with `toFixed(4)`, so the driver writes a 4-decimal decimal string.
-- The mysql2 pool sets `decimalNumbers: false`, so `DECIMAL` columns come back as strings and are not turned into JavaScript floats before `decimal.js` sees them.
-- JSON responses still use numbers for `amount` and `balance`, as the API contract asks. The UI prints 4 decimal places.
+## 5. Design and scalability
 
-## Concurrency
+### 5.1 Code structure and patterns
 
-`POST /transact/:walletId` does this inside one connection:
-
-1. `BEGIN`
-2. `SELECT balance FROM wallets WHERE id = ? FOR UPDATE`
-3. Return 404 if the wallet is missing
-4. Add the amount with `Money.add`
-5. Return 422 `Insufficient balance` if the result is negative
-6. Return 422 `Balance limit exceeded` if a credit takes the result above 10,000,000,000.0000
-7. `UPDATE` the wallet and `INSERT` the transaction
-8. `COMMIT`
-
-The balance cap keeps every balance exact in JSON: a JSON number holds 15 significant digits, and 10,000,000,000.0000 uses all 15 (11 before the point, 4 after). It also keeps the value far below the `DECIMAL(19,4)` column maximum. If MySQL still reports an out-of-range value, the API answers 422 rather than 500. Debits are never blocked by the cap.
-
-`FOR UPDATE` locks that wallet row until commit or rollback. A second debit on the same wallet waits, then reads the balance the first request committed. The connection is always released, and any error rolls the transaction back.
-
-The `CHECK (balance >= 0)` constraint is a backstop if a write ever skips the application check.
-
-### Concurrency test
-
-Start the API, then in `backend`:
-
-```bash
-npm run test:concurrency
+```text
+backend/src/
+  modules/wallet/        controller, service, repository, routes, types
+  modules/transaction/   list and CSV export
+  modules/events/        transactional outbox, relay, publishers (log / Redis Streams)
+  common/                errors, middleware (validation, rate limit, idempotency), Money, utils
+  config/                env, MySQL pool, schema startup, optional Redis client
+  container.ts           wires pool → repositories → services → controllers
+  app.ts                 Express setup
+  server.ts              API entry point
+  worker.ts              optional standalone outbox relay
+frontend/src/
+  api/  pages/  components/  hooks/  utils/
+schema.sql
 ```
 
-The script creates a wallet with balance `10` and fires 20 parallel debits of `-1`. It prints the success count, the 422 count, and the final balance. The expected line is `10 / 10 / 0`.
+| Pattern | Where | Why |
+| --- | --- | --- |
+| Layered architecture | controller → service → repository | Controllers handle HTTP, services hold the rules, repositories hold SQL. Services never touch `req`/`res`, so a queue worker can call them unchanged. |
+| Dependency injection | `container.ts` | Swap MySQL for a mock in tests, memory for Redis, or the event publisher, without touching callers. |
+| Repository | `IWalletRepository`, `ITransactionRepository`, `IOutboxRepository` | Persistence behind interfaces. |
+| Unit of Work | `runInTransaction(work)` | Every write in a request shares one connection and one commit. |
+| Value Object | `Money` | Exact arithmetic in one place. |
+| Strategy | `RateLimitStore`, `IEventPublisher` | Same caller, implementation chosen at startup. |
+| Transactional outbox | `outbox_events` | Events exist only if the money change committed. |
 
-Optional: `API_URL=http://localhost:3000 npm run test:concurrency`.
+### 5.2 Ordering guarantees
+
+| Scope | Guarantee | How |
+| --- | --- | --- |
+| Writes on one wallet | Strictly serial | `SELECT … FOR UPDATE`; each transaction's `balance` equals the previous balance plus its amount |
+| One wallet's ledger | Internal `id` order = commit order | The `AUTO_INCREMENT` id is assigned while the wallet lock is held |
+| Date sort | Real time, then internal `id` | `TIMESTAMP(3)` plus `id` tie-break |
+| Different wallets | Independent, parallel | Row-level locks |
+| One wallet's events | Published in commit order | Outbox read in its `id` order; one relay per shard (MySQL `GET_LOCK`); streams partitioned by wallet |
+| Client send order | Not guaranteed by any server | The UI waits for each response; retries are safe via `Idempotency-Key` |
+
+### 5.3 Queues: transactional outbox
+
+`POST /transact` stays synchronous, returning the new balance as the brief requires. Side effects (notifications, webhooks, analytics) go through the outbox:
+
+```text
+POST /transact ─► one MySQL transaction:
+                    lock wallet → update balance → insert transaction
+                    → insert outbox_events (TransactionCreated)     ← same commit
+               ◄─ 200 { balance, transactionId }
+
+Relay (in the API, or `npm run worker`), every 500 ms:
+  GET_LOCK(shard) → read pending events in id order → publish → mark published
+  publisher: Redis Streams `wallet-events:<partition>` if REDIS_URL is set, else console log
+```
+
+- Delivery is at-least-once; consumers dedupe on the event `id`. Failed batches stay pending and retry in order.
+- Scale by raising `OUTBOX_SHARDS` or running more workers; each shard has one publisher at a time, which keeps per-wallet order.
+- Published rows older than 7 days are purged hourly.
+- To use BullMQ, SQS FIFO (`MessageGroupId = walletId`) or Kafka (key = `walletId`), implement `IEventPublisher` and register it in `container.ts`.
+- Locally, each transaction prints an `[event] … TransactionCreated` line in the API log. With Redis, `npm run events:tail` reads the streams.
+
+Making `/transact` itself asynchronous (`202 Accepted`) would break the required `200 { balance, transactionId }` contract; because services are transport-agnostic, it would change only one controller method.
+
+## 6. Testing
+
+**Concurrency test:** 20 parallel debits of 1 on a wallet with balance 10.
+
+```bash
+cd backend
+npm run test:concurrency                       # or API_URL=$API npm run test:concurrency
+```
+
+Expected output: `success count: 10`, `422 count: 10`, `final balance: 0`.
+
+**Full API suite** (`wallet-tests.mjs`, no dependencies): 41 API cases (validation, precision, pagination, sorting, CSV, error codes) plus 4 concurrency cases (parallel debits, lost updates, isolation between wallets).
+
+```bash
+BASE=$API node wallet-tests.mjs                # prints results and writes test-report.md
+```
+
+---
+
+Authentication is out of scope, as the brief asks. A production deployment would add authentication and wallet-level authorization.

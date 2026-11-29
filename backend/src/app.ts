@@ -10,7 +10,7 @@ import { openApiSpec } from './docs/openapi';
 export function createApp(walletRouter: Router, transactionRouter: Router, rateLimit: RequestHandler) {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(cors({ exposedHeaders: ['X-Total-Count', 'X-RateLimit-Limit', 'X-RateLimit-Remaining', 'Retry-After', 'Idempotent-Replayed'] }));
+  app.use(cors({ exposedHeaders: ['X-Total-Count', 'X-RateLimit-Limit', 'X-RateLimit-Remaining', 'Retry-After', 'Idempotent-Replayed', 'X-Wallet-RateLimit-Limit', 'X-Wallet-RateLimit-Remaining'] }));
   app.use(rateLimit);
   app.use(express.json());
   app.use(noStore);

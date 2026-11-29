@@ -184,7 +184,7 @@ async function main() {
   });
 
   await test('API-22', 'Transact', 'Unknown wallet', '404', async () => {
-    const r = await req('POST', '/transact/999999999', { amount: 1, description: 'x' });
+    const r = await req('POST', '/transact/00000000-0000-4000-8000-000000000000', { amount: 1, description: 'x' });
     return { pass: r.status === 404, actual: short(r) };
   });
 
@@ -208,7 +208,7 @@ async function main() {
   });
 
   await test('API-26', 'Wallet', 'Unknown wallet', '404', async () => {
-    const r = await req('GET', '/wallet/999999999');
+    const r = await req('GET', '/wallet/00000000-0000-4000-8000-000000000000');
     return { pass: r.status === 404, actual: short(r) };
   });
 
