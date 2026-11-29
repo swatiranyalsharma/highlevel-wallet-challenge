@@ -146,11 +146,27 @@ a:focus-visible {
 
 .stage-fill .txn-page {
   width: min(1100px, 100%);
+  /* Fill the viewport so the card keeps its size when there are only a few rows. */
+  flex: 1 0 auto;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  /* crumb, header, toolbar, results (stretches), pager */
+  grid-template-rows: auto auto auto minmax(0, 1fr) auto;
   gap: var(--space-4);
-  align-content: start;
 }
+
+/* Results area takes the leftover height; the table box / empty state stretch to fill it. */
+.txn-body {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 320px;
+}
+
+.txn-body > div { min-height: 0; }
+
+.txn-body .table-wrap { height: 100%; background: var(--card-solid); }
+
+.empty-state { align-content: center; }
 
 .crumb {
   display: flex;
