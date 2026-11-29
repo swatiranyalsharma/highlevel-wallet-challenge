@@ -61,10 +61,29 @@ export type RateLimitOptions = {
   windowMs: number;
   /** Shared store (Redis). Omit to use memory only. */
   store?: RateLimitStore;
+  /**
+   * Picks what is being limited. Defaults to the client IP. Return undefined to skip the check.
+   * The result is namespaced (e.g. `ip:…`, `wallet:…`) so different limiters never share a counter.
+   */
+  keyFor?: (req: Request, res: Response) => string | undefined;
+  /** Header prefix, so two limiters on one route report separately. Default `X-RateLimit`. */
+  headerPrefix?: string;
+  /** Body of the 429 response. */
+  message?: string;
 };
 
-/** Builds the per-IP rate limiter. Health checks are not counted. */
-export function createRateLimiter({ limit, windowMs, store }: RateLimitOptions): RequestHandler {
+/** Default key: the client IP. IPs change and are shared, so this is a coarse abuse guard, not identity. */
+const byIp = (req: Request): string => `ip:${req.ip || 'unknown'}`;
+
+/** Builds a fixed-window rate limiter (per IP by default). Health checks are not counted. */
+export function createRateLimiter({
+  limit,
+  windowMs,
+  store,
+  keyFor = byIp,
+  headerPrefix = 'X-RateLimit',
+  message = 'Too many requests',
+}: RateLimitOptions): RequestHandler {
   const fallback = new MemoryRateLimitStore();
 
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
@@ -73,7 +92,11 @@ export function createRateLimiter({ limit, windowMs, store }: RateLimitOptions):
       return;
     }
 
-    const key = req.ip || 'unknown';
+    const key = keyFor(req, res);
+    if (!key) {
+      next();
+      return;
+    }
     let hit: Hit;
     try {
       hit = store ? await store.hit(key, windowMs) : await fallback.hit(key, windowMs);
@@ -82,12 +105,12 @@ export function createRateLimiter({ limit, windowMs, store }: RateLimitOptions):
       hit = await fallback.hit(key, windowMs);
     }
 
-    res.setHeader('X-RateLimit-Limit', String(limit));
-    res.setHeader('X-RateLimit-Remaining', String(Math.max(0, limit - hit.count)));
+    res.setHeader(`${headerPrefix}-Limit`, String(limit));
+    res.setHeader(`${headerPrefix}-Remaining`, String(Math.max(0, limit - hit.count)));
 
     if (hit.count > limit) {
       res.setHeader('Retry-After', String(Math.max(1, Math.ceil((hit.resetAt - Date.now()) / 1000))));
-      res.status(StatusCodes.TOO_MANY_REQUESTS).json({ error: 'Too many requests' });
+      res.status(StatusCodes.TOO_MANY_REQUESTS).json({ error: message });
       return;
     }
     next();

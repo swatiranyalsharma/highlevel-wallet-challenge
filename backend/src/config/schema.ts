@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { RowDataPacket } from 'mysql2';
@@ -47,6 +48,50 @@ async function addIdempotencyColumns(): Promise<void> {
   }
 }
 
+/**
+ * Adds the public_id column to databases created before it existed and fills existing rows
+ * with random UUIDs, then makes it NOT NULL and UNIQUE like schema.sql.
+ */
+async function addPublicIds(): Promise<void> {
+  for (const table of ['wallets', 'transactions']) {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT 1 FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'public_id'`,
+      [table],
+    );
+    if (rows.length > 0) continue;
+    await pool.query(`ALTER TABLE ${table} ADD COLUMN public_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NULL AFTER id`);
+    // Random v4 UUIDs from Node. MySQL's UUID() is time-based and partly guessable.
+    const [existing] = await pool.query<RowDataPacket[]>(`SELECT id FROM ${table}`);
+    for (const row of existing) {
+      await pool.query(`UPDATE ${table} SET public_id = ? WHERE id = ?`, [randomUUID(), row.id]);
+    }
+    await pool.query(
+      `ALTER TABLE ${table} MODIFY public_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+       ADD UNIQUE KEY uq_${table}_public_id (public_id)`,
+    );
+  }
+}
+
+/**
+ * Upgrades created_at to millisecond precision on databases created before TIMESTAMP(3).
+ * Same-second rows then sort by real time, with id as the final tie-break.
+ */
+async function upgradeTimestampPrecision(): Promise<void> {
+  for (const table of ['wallets', 'transactions']) {
+    const [rows] = await pool.query<RowDataPacket[]>(
+      `SELECT DATETIME_PRECISION AS p FROM information_schema.COLUMNS
+       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = 'created_at'`,
+      [table],
+    );
+    if (rows.length > 0 && Number(rows[0].p) < 3) {
+      await pool.query(
+        `ALTER TABLE ${table} MODIFY created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)`,
+      );
+    }
+  }
+}
+
 /** Creates the wallet tables from schema.sql. Safe to run more than once. */
 export async function applySchema(): Promise<void> {
   const schemaPath = schemaFile();
@@ -60,5 +105,7 @@ export async function applySchema(): Promise<void> {
     await pool.query(statement);
   }
   await addIdempotencyColumns();
+  await addPublicIds();
+  await upgradeTimestampPrecision();
   console.log(`Schema ready on ${env.db.host}/${env.db.database}`);
 }
