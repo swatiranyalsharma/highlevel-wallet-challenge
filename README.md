@@ -179,6 +179,8 @@ Query: `walletId` (required), `skip` (default `0`), `limit` (default `10`, cappe
 
 The response is an array. The `X-Total-Count` header is the number of transactions for that wallet. CORS exposes that header so the UI can paginate.
 
+Each row's transaction id is returned as `id`. The assignment's field list names it `_id`, but its response format and worked example both use `id`, so the API follows those and uses `id` on every endpoint.
+
 ```bash
 curl -s -D - 'http://localhost:3000/transactions?walletId=1&skip=0&limit=10&sortBy=date&order=DESC'
 ```
