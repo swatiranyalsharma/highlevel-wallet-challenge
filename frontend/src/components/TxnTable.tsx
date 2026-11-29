@@ -9,7 +9,7 @@ type Props = {
   onSort: (column: SortBy) => void;
 };
 
-/** Renders the transaction table; only the Date column is sortable. */
+/** Renders the transaction table; Date and Amount are sortable (spec UI #6.2). */
 export function TxnTable({ rows, sortBy, order, onSort }: Props) {
   return (
     <div className="table-wrap">
@@ -24,7 +24,11 @@ export function TxnTable({ rows, sortBy, order, onSort }: Props) {
         <thead>
           <tr>
             <th className="col-type">Type</th>
-            <th className="col-num">Amount</th>
+            <th className="col-num" aria-sort={ariaSort(sortBy, order, 'amount')}>
+              <button type="button" onClick={() => onSort('amount')}>
+                Amount <span className={sortBy === 'amount' ? 'sort-on' : 'sort-off'}>{marker(sortBy, order, 'amount')}</span>
+              </button>
+            </th>
             <th className="col-desc">Description</th>
             <th className="col-date" aria-sort={ariaSort(sortBy, order, 'date')}>
               <button type="button" onClick={() => onSort('date')}>

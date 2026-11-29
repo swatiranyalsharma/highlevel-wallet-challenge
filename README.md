@@ -22,7 +22,7 @@ The API creates the tables from `schema.sql` on startup. Railway project: `highl
 backend/src/
   modules/wallet/         controller, service, repository, routes, types
   modules/transaction/    list and CSV export
-  common/errors/          HttpError, ValidationError, NotFoundError, InsufficientBalanceError
+  common/errors/          HttpError, ValidationError, NotFoundError, InsufficientBalanceError, BalanceLimitError
   common/middleware/      error handler, no-store, request checks that run before controllers
   common/utils/           date, CSV, and input parsing helpers
   common/money/           Money value class
@@ -117,7 +117,7 @@ Errors are JSON: `{ "error": "message" }`.
 | --- | --- |
 | 400 | Invalid body or query (bad amount, missing name, zero transaction amount) |
 | 404 | Wallet does not exist |
-| 422 | Debit would make the balance negative (`Insufficient balance`) |
+| 422 | Debit would make the balance negative (`Insufficient balance`), or a credit would take it above 10,000,000,000.0000 (`Balance limit exceeded`) |
 | 500 | Unexpected failure |
 
 Ids are strings. `amount` and `balance` are JSON numbers. `date` is an ISO-8601 string.
@@ -166,7 +166,7 @@ curl -s -X POST http://localhost:3000/transact/1 \
 
 Query: `walletId` (required), `skip` (default `0`), `limit` (default `10`, capped at `100`), `sortBy` (`date` or `amount`, default `date`), `order` (`ASC` or `DESC`, default `DESC`).
 
-`sortBy=date` orders by `created_at`. The sort is always tie-broken by `id DESC`. Sort column and direction come from a fixed whitelist and are never taken raw from the query string.
+`sortBy=date` orders by `created_at`. Ties are broken by `id` in the same direction as `order`, so the `(wallet_id, column, id)` index is read in order without an extra sort. Sort column and direction come from a fixed whitelist and are never taken raw from the query string.
 
 The response is an array. The `X-Total-Count` header is the number of transactions for that wallet. CORS exposes that header so the UI can paginate.
 
@@ -241,8 +241,11 @@ There is no `CHECK (amount <> 0)`. A setup with balance `0` still needs a `Setup
 3. Return 404 if the wallet is missing
 4. Add the amount with `Money.add`
 5. Return 422 `Insufficient balance` if the result is negative
-6. `UPDATE` the wallet and `INSERT` the transaction
-7. `COMMIT`
+6. Return 422 `Balance limit exceeded` if a credit takes the result above 10,000,000,000.0000
+7. `UPDATE` the wallet and `INSERT` the transaction
+8. `COMMIT`
+
+The balance cap keeps every balance exact in JSON: a JSON number holds 15 significant digits, and 10,000,000,000.0000 uses all 15 (11 before the point, 4 after). It also keeps the value far below the `DECIMAL(19,4)` column maximum. If MySQL still reports an out-of-range value, the API answers 422 rather than 500. Debits are never blocked by the cap.
 
 `FOR UPDATE` locks that wallet row until commit or rollback. A second debit on the same wallet waits, then reads the balance the first request committed. The connection is always released, and any error rolls the transaction back.
 

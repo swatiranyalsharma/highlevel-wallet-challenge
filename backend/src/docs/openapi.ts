@@ -95,7 +95,10 @@ export const openApiSpec = {
           },
           '400': { description: 'Invalid wallet id, amount, or description', content: { 'application/json': { schema: errorSchema } } },
           '404': { description: 'Wallet not found', content: { 'application/json': { schema: errorSchema } } },
-          '422': { description: 'Insufficient balance', content: { 'application/json': { schema: errorSchema } } },
+          '422': {
+            description: 'Insufficient balance, or a credit would take the balance above 10000000000.0000 (Balance limit exceeded)',
+            content: { 'application/json': { schema: errorSchema } },
+          },
         },
       },
     },
@@ -118,7 +121,7 @@ export const openApiSpec = {
       get: {
         tags: ['Transactions'],
         summary: 'List transactions',
-        description: 'Returns one page. X-Total-Count is the full count for the wallet. sortBy=date orders by created_at. Results are tie-broken by id descending.',
+        description: 'Returns one page. X-Total-Count is the full count for the wallet. sortBy=date orders by created_at. Ties are broken by id in the same direction as order.',
         parameters: [
           { name: 'walletId', in: 'query', required: true, schema: walletId },
           { name: 'skip', in: 'query', schema: { type: 'integer', minimum: 0, default: 0 } },

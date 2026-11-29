@@ -1,4 +1,4 @@
-import { HttpError, NotFoundError, InsufficientBalanceError } from '../../common/errors';
+import { BalanceLimitError, HttpError, NotFoundError, InsufficientBalanceError } from '../../common/errors';
 import { Money } from '../../common/money';
 import { toIso } from '../../common/utils/date';
 import { parseDescription, parseName } from '../../common/utils/validate';
@@ -45,6 +45,8 @@ export class WalletService {
       if (locked === null) throw new NotFoundError();
       const next = Money.fromDatabase(locked).add(amount);
       if (next.isNegative()) throw new InsufficientBalanceError();
+      // Only credits are capped, so a wallet above the limit can always be debited back down.
+      if (amount.isPositive() && next.isGreaterThan(Money.maxBalance())) throw new BalanceLimitError();
       await this.wallets.updateBalance(session, walletId, next.toFixed());
       const transactionId = await this.transactions.insert(session, {
         walletId,

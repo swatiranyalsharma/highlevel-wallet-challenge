@@ -23,6 +23,13 @@ export class NotFoundError extends HttpError {
   }
 }
 
+export class BalanceLimitError extends HttpError {
+  /** Rejects a credit that would push the balance above the wallet maximum, with status 422. */
+  constructor(message = 'Balance limit exceeded: a wallet can hold at most 10000000000.0000') {
+    super(422, message);
+  }
+}
+
 export class InsufficientBalanceError extends HttpError {
   /** Rejects a debit that would make the balance negative, with status 422. */
   constructor(message = 'Insufficient balance') {

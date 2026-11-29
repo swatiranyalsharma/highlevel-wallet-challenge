@@ -1,6 +1,6 @@
 import type { ResultSetHeader, RowDataPacket } from 'mysql2';
 import type { Pool } from 'mysql2/promise';
-import { InsufficientBalanceError } from '../../common/errors';
+import { BalanceLimitError, InsufficientBalanceError } from '../../common/errors';
 import { DbSession } from '../../config/db';
 import type { IDbSession, IWalletRepository, WalletRecord } from './wallet.types';
 
@@ -31,6 +31,7 @@ export class WalletRepository implements IWalletRepository {
         console.error(rollbackErr);
       }
       if (isCheckViolation(err)) throw new InsufficientBalanceError();
+      if (isOutOfRange(err)) throw new BalanceLimitError();
       throw err;
     } finally {
       connection.release();
@@ -94,6 +95,12 @@ function mapWallet(row: WalletRow): WalletRecord {
     balance: String(row.balance),
     createdAt: row.created_at,
   };
+}
+
+/** Detects MySQL rejecting a value too large for its DECIMAL column. Backstop for the balance cap. */
+function isOutOfRange(err: unknown): boolean {
+  const mysqlErr = err as { code?: string; errno?: number };
+  return mysqlErr.code === 'ER_WARN_DATA_OUT_OF_RANGE' || mysqlErr.errno === 1264;
 }
 
 /** Detects MySQL's CHECK constraint failure, used when a balance would go negative. */

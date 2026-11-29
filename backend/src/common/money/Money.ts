@@ -4,6 +4,15 @@ import { ValidationError } from '../errors';
 const MONEY_PATTERN = /^-?\d+(\.\d{1,4})?$/;
 const MAX_ABS = new Decimal('1000000000');
 
+/**
+ * Highest balance a wallet may reach through credits.
+ * A JSON number keeps 15 significant digits exactly; with 4 decimal places
+ * that leaves 11 integer digits, so 10,000,000,000.0000 is the largest round
+ * value that toNumber() still returns exactly. It is also far below the
+ * DECIMAL(19,4) column maximum, so MySQL never overflows.
+ */
+export const MAX_BALANCE_TEXT = '10000000000';
+
 export type MoneyParseOptions = {
   allowZero?: boolean;
   allowNegative?: boolean;
@@ -60,6 +69,16 @@ export class Money {
   /** Adds another amount using decimal arithmetic. */
   add(other: Money): Money {
     return new Money(this.value.plus(other.value));
+  }
+
+  /** Returns the highest balance a wallet may reach. */
+  static maxBalance(): Money {
+    return new Money(new Decimal(MAX_BALANCE_TEXT));
+  }
+
+  /** Reports whether this amount is strictly greater than another. */
+  isGreaterThan(other: Money): boolean {
+    return this.value.gt(other.value);
   }
 
   /** Reports whether this amount is below zero. */

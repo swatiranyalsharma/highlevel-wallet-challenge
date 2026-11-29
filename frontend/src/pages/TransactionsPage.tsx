@@ -131,6 +131,9 @@ function TransactionsView({ walletId }: { walletId: string }) {
               <ChevronLeftIcon />
               Prev
             </button>
+            <span className="pager-page" aria-live="polite">
+              Page {txns.page} of {txns.pages}
+            </span>
             <button type="button" className="btn btn-outline" disabled={!txns.canNext} onClick={txns.next} aria-label="Next page">
               Next
               <ChevronRightIcon />

@@ -10,8 +10,9 @@ const options: PoolOptions = {
   user: env.db.user,
   password: env.db.password,
   database: env.db.database,
-  // CURRENT_TIMESTAMP is stored in local time. 'Z' would read that clock as UTC.
-  timezone: 'local',
+  // Read and write dates as UTC. The session time zone is pinned to UTC below,
+  // so dates are correct whatever time zone the Mac, Railway or MySQL runs in.
+  timezone: 'Z',
   decimalNumbers: false,
   connectionLimit: 10,
   waitForConnections: true,
@@ -20,6 +21,12 @@ const options: PoolOptions = {
 };
 
 export const rawPool: CallbackPool = mysql.createPool(options);
+
+// Pin every pooled connection's session to UTC so CURRENT_TIMESTAMP and the
+// mysql2 date parsing above agree on one clock.
+rawPool.on('connection', (connection) => {
+  connection.query("SET time_zone = '+00:00'");
+});
 export const pool: Pool = rawPool.promise();
 
 export class DbSession implements IDbSession {

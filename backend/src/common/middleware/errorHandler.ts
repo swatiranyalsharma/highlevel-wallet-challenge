@@ -16,6 +16,12 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
     res.status(400).json({ error: 'Invalid JSON' });
     return;
   }
+  // body-parser errors (e.g. payload too large) carry their own 4xx status.
+  const status = (err as { status?: number; statusCode?: number })?.status ?? (err as { statusCode?: number })?.statusCode;
+  if (typeof status === 'number' && status >= 400 && status < 500) {
+    res.status(status).json({ error: status === 413 ? 'Request body too large' : 'Bad request' });
+    return;
+  }
   console.error(err);
   res.status(500).json({ error: 'Internal server error' });
 }
