@@ -14,7 +14,8 @@ async function main(): Promise<void> {
   const setupRes = await fetch(`${base}/setup`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ name: 'concurrency', balance: 10 }),
+    // Usernames are unique, so each run needs its own.
+    body: JSON.stringify({ name: `concurrency ${Date.now().toString(36)}`, balance: 10 }),
   });
   const setup = await readJson(setupRes);
   if (!setupRes.ok || typeof setup.id !== 'string') {

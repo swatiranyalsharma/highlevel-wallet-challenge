@@ -74,6 +74,30 @@ async function addPublicIds(): Promise<void> {
 }
 
 /**
+ * Makes wallet names unique on databases created before uq_wallets_name existed.
+ * Earlier duplicates block the index, so the oldest wallet keeps its name and each later one
+ * gets "-" plus the first 8 characters of its public id (still within 100 characters).
+ */
+async function addUniqueNames(): Promise<void> {
+  const [index] = await pool.query<RowDataPacket[]>(
+    `SELECT 1 FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'wallets' AND INDEX_NAME = 'uq_wallets_name'`,
+  );
+  if (index.length > 0) return;
+  // Compared with the column's collation, the same rule the unique index will use.
+  const [duplicates] = await pool.query<RowDataPacket[]>(
+    `SELECT w.id, w.name, w.public_id FROM wallets w
+     WHERE EXISTS (SELECT 1 FROM wallets older WHERE older.name = w.name AND older.id < w.id)`,
+  );
+  for (const row of duplicates) {
+    const renamed = `${String(row.name).slice(0, 91)}-${String(row.public_id).slice(0, 8)}`;
+    await pool.query('UPDATE wallets SET name = ? WHERE id = ?', [renamed, row.id]);
+  }
+  if (duplicates.length > 0) console.log(`Renamed ${duplicates.length} duplicate wallet name(s) before adding uq_wallets_name`);
+  await pool.query('ALTER TABLE wallets ADD UNIQUE KEY uq_wallets_name (name)');
+}
+
+/**
  * Upgrades created_at to millisecond precision on databases created before TIMESTAMP(3).
  * Same-second rows then sort by real time, with id as the final tie-break.
  */
@@ -106,6 +130,7 @@ export async function applySchema(): Promise<void> {
   }
   await addIdempotencyColumns();
   await addPublicIds();
+  await addUniqueNames();
   await upgradeTimestampPrecision();
   console.log(`Schema ready on ${env.db.host}/${env.db.database}`);
 }

@@ -108,7 +108,7 @@ export interface TransactionCsvRow {
 
 export interface IWalletRepository {
   runInTransaction<T>(work: (session: IDbSession) => Promise<T>): Promise<T>;
-  /** Returns the new wallet id, or null when idempotencyKey already belongs to another wallet. */
+  /** Returns the new wallet id, or null when the username or idempotencyKey already belongs to a wallet. */
   insert(session: IDbSession, name: string, balance: string, idempotencyKey?: string): Promise<string | null>;
   findByIdempotencyKey(session: IDbSession, key: string): Promise<WalletRecord | null>;
   findById(id: string): Promise<WalletRecord | null>;

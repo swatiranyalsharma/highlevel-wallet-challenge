@@ -39,6 +39,13 @@ export class IdempotencyConflictError extends HttpError {
   }
 }
 
+export class UsernameTakenError extends HttpError {
+  /** Rejects a setup whose username already belongs to another wallet, with status 409. */
+  constructor(message = 'Username is already taken') {
+    super(StatusCodes.CONFLICT, message);
+  }
+}
+
 export class InsufficientBalanceError extends HttpError {
   /** Rejects a debit that would make the balance negative, with status 422. */
   constructor(message = 'Insufficient balance') {

@@ -1,4 +1,10 @@
-import { BalanceLimitError, IdempotencyConflictError, NotFoundError, InsufficientBalanceError } from '../../common/errors';
+import {
+  BalanceLimitError,
+  IdempotencyConflictError,
+  InsufficientBalanceError,
+  NotFoundError,
+  UsernameTakenError,
+} from '../../common/errors';
 import { Money } from '../../common/money';
 import { toIso } from '../../common/utils/date';
 import { parseDescription, parseName } from '../../common/utils/validate';
@@ -25,8 +31,8 @@ export class WalletService {
   ) {}
 
   /**
-   * Creates a wallet with its Setup credit, or replays the first response for a repeated Idempotency-Key.
-   * Every step runs in one database transaction.
+   * Creates a wallet with its Setup credit. A repeated Idempotency-Key replays the first response;
+   * a taken username without that wallet's key is 409. Every step runs in one database transaction.
    */
   async setup(nameInput: unknown, balanceInput: unknown, idempotencyKey?: string): Promise<Idempotent<SetupResponse>> {
     const input: SetupInput = { name: parseName(nameInput), balance: parseOpeningBalance(balanceInput), idempotencyKey };
@@ -34,8 +40,11 @@ export class WalletService {
     return this.wallets.runInTransaction(async (session) => {
       const walletId = await this.wallets.insert(session, input.name, input.balance.toFixed(), input.idempotencyKey);
       if (walletId !== null) return { result: await this.createSetupCredit(session, walletId, input.balance), replayed: false };
-      // insert returns null only when the Idempotency-Key already belongs to a committed wallet.
-      return { result: await this.replaySetup(session, input), replayed: true };
+      // insert returns null when the username or the Idempotency-Key already belongs to a committed wallet.
+      // Only the key proves this is a retry: a username alone would hand any caller that wallet's id.
+      const existing = input.idempotencyKey ? await this.wallets.findByIdempotencyKey(session, input.idempotencyKey) : null;
+      if (!existing) throw new UsernameTakenError();
+      return { result: await this.replaySetup(session, existing, input), replayed: true };
     });
   }
 
@@ -92,11 +101,10 @@ export class WalletService {
     return toSetupResponse(wallet, transactionId, balance);
   }
 
-  /** Rebuilds the first setup response for this key, or 422 if the key was used with a different body. */
-  private async replaySetup(session: IDbSession, input: SetupInput): Promise<SetupResponse> {
-    const wallet = await this.wallets.findByIdempotencyKey(session, input.idempotencyKey ?? '');
-    const setupTxn = wallet ? await this.transactions.findFirstByWallet(session, wallet.id) : null;
-    if (!wallet || !setupTxn) throw new Error('Idempotency-Key conflict but no wallet or Setup row found');
+  /** Rebuilds the first setup response for the wallet created with this key, or 422 if the key was used with a different body. */
+  private async replaySetup(session: IDbSession, wallet: WalletRecord, input: SetupInput): Promise<SetupResponse> {
+    const setupTxn = await this.transactions.findFirstByWallet(session, wallet.id);
+    if (!setupTxn) throw new Error(`Wallet ${wallet.id} has no Setup transaction`);
     const sameRequest = wallet.name === input.name && Money.fromDatabase(setupTxn.amount).equals(input.balance);
     if (!sameRequest) throw new IdempotencyConflictError();
     // The Setup row's balance, not the current one, so the replay matches the first response.
