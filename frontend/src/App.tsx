@@ -1,6 +1,9 @@
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { useEffect } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { RATE_LIMITED_EVENT, type RateLimitedDetail } from './api/client';
 import { ProductBlurb } from './components/ProductBlurb';
 import { ToastProvider } from './components/Toast';
+import { BusyPage } from './pages/BusyPage';
 import { TransactionsPage } from './pages/TransactionsPage';
 import { WalletPage } from './pages/WalletPage';
 
@@ -9,6 +12,7 @@ export default function App() {
   return (
     <BrowserRouter>
       <ToastProvider>
+        <RateLimitRedirect />
         <Frame />
       </ToastProvider>
     </BrowserRouter>
@@ -36,6 +40,7 @@ function Frame() {
             <div className="pane">
               <Routes>
                 <Route path="/" element={<WalletPage />} />
+                <Route path="/busy" element={<BusyPage />} />
                 {/* Any unknown path (e.g. /foo) goes home instead of rendering an empty pane. */}
                 <Route path="*" element={<Navigate to="/" replace />} />
               </Routes>
@@ -45,4 +50,19 @@ function Frame() {
       </div>
     </>
   );
+}
+
+/** Sends the user to the "come back later" page whenever the API answers 429. */
+function RateLimitRedirect() {
+  const navigate = useNavigate();
+  useEffect(() => {
+    function onRateLimited(event: Event) {
+      const { retryAfter } = (event as CustomEvent<RateLimitedDetail>).detail;
+      // An absolute time, so a reload of /busy keeps counting down instead of starting over.
+      navigate(`/busy?until=${Date.now() + retryAfter * 1000}`, { replace: true });
+    }
+    window.addEventListener(RATE_LIMITED_EVENT, onRateLimited);
+    return () => window.removeEventListener(RATE_LIMITED_EVENT, onRateLimited);
+  }, [navigate]);
+  return null;
 }

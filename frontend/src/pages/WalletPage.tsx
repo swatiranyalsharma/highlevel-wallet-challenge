@@ -10,7 +10,7 @@ import { formatMoney } from '../utils/formatMoney';
 /** Shows the setup form, or the balance and transaction form once a wallet exists. */
 export function WalletPage() {
   const toast = useToast();
-  const { walletId, wallet, loading, error, saveWallet, forgetWallet, applyBalance } = useWallet();
+  const { walletId, wallet, loading, error, missing, saveWallet, forgetWallet, applyBalance, retry } = useWallet();
   const [version, setVersion] = useState(0);
 
   useEffect(() => {
@@ -32,10 +32,20 @@ export function WalletPage() {
           <SkeletonRows count={3} />
         </section>
       ) : null}
-      {error && !wallet ? (
+      {error && !wallet && !loading && missing ? (
         <section className="card stack">
+          <p className="muted">This wallet no longer exists.</p>
           <button type="button" onClick={forgetWallet}>
             Create a new wallet
+          </button>
+        </section>
+      ) : null}
+      {error && !wallet && !loading && !missing ? (
+        // Temporary failure (too many requests, server or network down): keep the saved wallet.
+        <section className="card stack">
+          <p className="muted">Could not load your wallet. It is still saved. Try again in a moment.</p>
+          <button type="button" onClick={retry}>
+            Retry
           </button>
         </section>
       ) : null}

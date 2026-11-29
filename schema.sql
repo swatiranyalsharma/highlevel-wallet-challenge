@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS wallets (
   id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   -- Random UUID returned by the API. The internal id never leaves the database layer.
   public_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+  -- Username. Unique, and the collation makes the check ignore case and accents ("Ada" = "ada").
   name VARCHAR(100) NOT NULL,
   balance DECIMAL(19, 4) NOT NULL DEFAULT 0.0000,
   -- Millisecond precision so transactions in the same second still sort in commit order.
@@ -21,6 +22,7 @@ CREATE TABLE IF NOT EXISTS wallets (
   idempotency_key VARCHAR(100) CHARACTER SET ascii COLLATE ascii_bin NULL,
   PRIMARY KEY (id),
   UNIQUE KEY uq_wallets_public_id (public_id),
+  UNIQUE KEY uq_wallets_name (name),
   UNIQUE KEY uq_wallets_idempotency_key (idempotency_key),
   CONSTRAINT chk_wallets_balance_non_negative CHECK (balance >= 0)
 ) ENGINE=InnoDB;

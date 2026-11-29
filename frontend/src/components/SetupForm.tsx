@@ -60,7 +60,7 @@ export function SetupForm({ onCreated }: Props) {
         <h1>Create a wallet</h1>
         <p className="muted">Choose a username. Initial balance is optional and starts at 0.</p>
       </div>
-      <Field label="Username" helper="Shown on this wallet. 1–100 characters." error={name.error}>
+      <Field label="Username" helper="Must be unique. 1–100 characters." error={name.error}>
         <input
           value={name.value}
           onChange={(event) => name.onChange(event.target.value)}

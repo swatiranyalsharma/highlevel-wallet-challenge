@@ -9,13 +9,16 @@ const results = [];
 let rateLimited = 0;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Usernames are unique, so every run tags its wallets to avoid colliding with earlier runs.
+const RUN = Date.now().toString(36);
+const uname = (name) => `${name} ${RUN}`;
 
-async function req(method, path, body, { retry429 = true } = {}) {
+async function req(method, path, body, { retry429 = true, headers = {} } = {}) {
   for (let attempt = 0; attempt < 2; attempt++) {
     const started = Date.now();
     const res = await fetch(BASE + path, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
+      headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers },
       body: body ? JSON.stringify(body) : undefined,
     });
     const text = await res.text();
@@ -51,7 +54,8 @@ const short = (r) => `${r.status} ${(r.text || '').slice(0, 160).replace(/\s+/g,
 const closeToNow = (d, mins = 3) => Math.abs(new Date(d).getTime() - Date.now()) < mins * 60_000;
 
 async function setup(balance, name = 'Test Wallet') {
-  const r = await req('POST', '/setup', balance === undefined ? { name } : { balance, name });
+  const body = { name: uname(name), ...(balance === undefined ? {} : { balance }) };
+  const r = await req('POST', '/setup', body);
   return r.json;
 }
 
@@ -68,10 +72,10 @@ async function main() {
   // ---------- /setup ----------
   let w;
   await test('API-01', 'Setup', 'Create wallet with 4-decimal balance (20.5612)', '200, balance 20.5612, all fields', async () => {
-    const r = await req('POST', '/setup', { balance: 20.5612, name: 'Hello world' });
+    const r = await req('POST', '/setup', { balance: 20.5612, name: uname('Hello world') });
     w = r.json;
     const ok = r.status === 200 && r.json && isStr(String(r.json.id)) && r.json.balance === 20.5612
-      && r.json.name === 'Hello world' && r.json.transactionId !== undefined && r.json.date;
+      && r.json.name === uname('Hello world') && r.json.transactionId !== undefined && r.json.date;
     return { pass: ok, actual: short(r) };
   });
 
@@ -89,7 +93,7 @@ async function main() {
   });
 
   await test('API-05', 'Setup', 'Balance omitted defaults to 0', '200, balance 0', async () => {
-    const r = await req('POST', '/setup', { name: 'No balance' });
+    const r = await req('POST', '/setup', { name: uname('No balance') });
     return { pass: r.status === 200 && r.json?.balance === 0, actual: short(r) };
   });
 
@@ -121,6 +125,35 @@ async function main() {
   await test('API-11', 'Setup', 'Malformed JSON body handled', '400, not 500', async () => {
     const res = await fetch(BASE + '/setup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{bad json' });
     return { pass: res.status === 400, actual: `${res.status}` };
+  });
+
+  await test('API-42', 'Setup', 'Taken username rejected', '409', async () => {
+    const r = await req('POST', '/setup', { balance: 20.5612, name: uname('Hello world') });
+    return { pass: r.status === 409, actual: short(r) };
+  });
+
+  await test('API-43', 'Setup', 'Username check ignores case', '409 for upper-case copy', async () => {
+    const r = await req('POST', '/setup', { name: uname('No balance').toUpperCase() });
+    return { pass: r.status === 409, actual: short(r) };
+  });
+
+  const setupKey = `setup-${RUN}`;
+  const keyed = await req('POST', '/setup', { balance: 7, name: uname('Keyed') }, { headers: { 'Idempotency-Key': setupKey } });
+  await test('API-44', 'Setup', 'Retry with same username, key and body replays', '200, same id, Idempotent-Replayed: true', async () => {
+    const r = await req('POST', '/setup', { balance: 7, name: uname('Keyed') }, { headers: { 'Idempotency-Key': setupKey } });
+    const ok = keyed.status === 200 && r.status === 200 && r.json?.id === keyed.json?.id
+      && r.headers.get('idempotent-replayed') === 'true';
+    return { pass: ok, actual: `first=${keyed.status} retry=${short(r)} replayed=${r.headers.get('idempotent-replayed')}` };
+  });
+
+  await test('API-45', 'Setup', 'Same username with another key does not reveal the wallet', '409, no id', async () => {
+    const r = await req('POST', '/setup', { balance: 7, name: uname('Keyed') }, { headers: { 'Idempotency-Key': `other-${RUN}` } });
+    return { pass: r.status === 409 && r.json?.id === undefined, actual: short(r) };
+  });
+
+  await test('API-46', 'Setup', 'Same key with a different balance rejected', '422', async () => {
+    const r = await req('POST', '/setup', { balance: 8, name: uname('Keyed') }, { headers: { 'Idempotency-Key': setupKey } });
+    return { pass: r.status === 422, actual: short(r) };
   });
 
   // ---------- /transact ----------
@@ -204,7 +237,7 @@ async function main() {
   await test('API-25', 'Wallet', 'Get wallet returns { id, balance, name, date }', 'exact keys, correct values', async () => {
     const r = await req('GET', `/wallet/${tid}`);
     const keys = Object.keys(r.json || {}).sort().join(',');
-    return { pass: r.status === 200 && keys === 'balance,date,id,name' && r.json.name === 'Wallet A' && isNum(r.json.balance), actual: `${short(r)} keys=${keys}` };
+    return { pass: r.status === 200 && keys === 'balance,date,id,name' && r.json.name === uname('Wallet A') && isNum(r.json.balance), actual: `${short(r)} keys=${keys}` };
   });
 
   await test('API-26', 'Wallet', 'Unknown wallet', '404', async () => {

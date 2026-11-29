@@ -36,7 +36,7 @@ curl -s -X POST $API/setup \
 { "id": "7c9e6679-7425-40de-944b-e07fc1f90ae7", "balance": 20.5612, "transactionId": "5b2f8d3a-91c4-4e6b-8a0f-2d7e1c4b9a63", "name": "Hello world", "date": "2026-11-29T10:30:00.123Z" }
 ```
 
-- `name`: required, trimmed, 1–100 characters.
+- `name`: the username. Required, trimmed, 1–100 characters, and unique, ignoring case and accents (`Ada`, `ada` and `Adá` are the same). A taken name returns `409`.
 - `balance`: optional, defaults to `0`, non-negative, at most 4 decimal places.
 - The wallet and its `Setup` credit transaction are created in one database transaction.
 
@@ -198,7 +198,7 @@ Wallets need exact money, all-or-nothing writes and safe concurrent updates.
 
 ### 4.2 Schema
 
-**`wallets`**: `id` (PK), `public_id` (`UNIQUE`), `name`, `balance DECIMAL(19,4)`, `created_at TIMESTAMP(3)`, `idempotency_key` (optional, `UNIQUE`). `CHECK (balance >= 0)`.
+**`wallets`**: `id` (PK), `public_id` (`UNIQUE`), `name` (`UNIQUE`), `balance DECIMAL(19,4)`, `created_at TIMESTAMP(3)`, `idempotency_key` (optional, `UNIQUE`). `CHECK (balance >= 0)`.
 
 **`transactions`** (insert-only ledger): `id` (PK), `public_id` (`UNIQUE`), `wallet_id` (FK → `wallets.id`), signed `amount DECIMAL(19,4)`, `balance` after the transaction, `description`, `type` (`CREDIT`/`DEBIT`), `created_at TIMESTAMP(3)`, `idempotency_key` (optional, `UNIQUE (wallet_id, idempotency_key)`). There is no `CHECK (amount <> 0)` because a zero-balance setup still records a `Setup` row; `/transact` rejects zero in code.
 
@@ -222,6 +222,7 @@ Wallets need exact money, all-or-nothing writes and safe concurrent updates.
 | `(wallet_id, amount, id)` | List by wallet, sorted by amount |
 | `UNIQUE (wallet_id, idempotency_key)` | Idempotent replay lookup |
 | `UNIQUE (public_id)` on both tables | Lookup by the id the API returns |
+| `UNIQUE (name)` on `wallets` | One wallet per username |
 
 - Every list query ends with the internal `id` as a tie-break, so ordering is deterministic and offset pages never overlap. (The public UUIDs are random, so they are never used for ordering.)
 - Sort column and direction come from a fixed whitelist; values are always bound parameters, so there is no SQL injection through sorting.
@@ -258,6 +259,16 @@ A second request on the same wallet waits for the lock, then reads the committed
 | Same key, same body | Nothing new is written; returns the first response with `Idempotent-Replayed: true` |
 | Same key, different body | 422 |
 | No key | Runs normally |
+
+For `/setup`, the username is unique as well, and the key decides what a taken username means:
+
+| Setup request | Result |
+| --- | --- |
+| New username | Creates the wallet |
+| Taken username, key of that wallet, same body | Replays the first response |
+| Taken username, no key or another key | `409 Username is already taken` |
+
+A username alone never replays. The response contains the wallet id, which is the only thing that gates access, so replaying by username would let anyone who guesses a name and balance take over that wallet. The key proves the caller sent the original request.
 
 The key is stored on the row the request creates, in the same transaction as the money, behind a unique index. The key and the money therefore commit or roll back together, which a separate store like Redis cannot guarantee. Failed requests roll back and store nothing, so they can be retried with the same key. The UI generates a UUID per submission and reuses it on a network-error retry.
 
