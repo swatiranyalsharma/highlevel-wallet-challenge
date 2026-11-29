@@ -305,6 +305,8 @@ a:focus-visible {
 
 .range-label { white-space: nowrap; font-variant-numeric: tabular-nums; }
 
+.range-label.is-placeholder { color: var(--muted); font-weight: 500; }
+
 .range-clear {
   background: transparent;
   color: var(--muted);

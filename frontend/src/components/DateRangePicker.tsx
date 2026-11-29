@@ -121,7 +121,7 @@ export function DateRangePicker({ from, to, onChange }: Props) {
           onClick={() => (open ? setOpen(false) : openPopover())}
         >
           <CalendarIcon />
-          <span className="range-label">{rangeLabel(from, to)}</span>
+          <span className={hasValue ? "range-label" : "range-label is-placeholder"}>{rangeLabel(from, to)}</span>
         </button>
         {hasValue ? (
           <button type="button" className="range-clear" aria-label="Clear date range" onClick={() => onChange('', '')}>
@@ -211,11 +211,11 @@ export function DateRangePicker({ from, to, onChange }: Props) {
 const DAY_FMT = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 const DAY_NO_YEAR_FMT = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
 
-/** "All time", a preset name, "1 Nov – 29 Nov 2026", or with times when they aren't whole days. */
+/** "Select date range" when empty, else a preset name, "1 Nov – 29 Nov 2026", or with times when they aren't whole days. */
 function rangeLabel(from: string, to: string): string {
   const f = parseLocal(from);
   const t = parseLocal(to);
-  if (!f && !t) return 'All time';
+  if (!f && !t) return 'Select date range';
   if (f && t && timeOf(f) === START_OF_DAY && timeOf(t) === END_OF_DAY) {
     const preset = PRESETS.find((p) => sameRange(p.range(), [startOfDay(f), startOfDay(t)]));
     if (preset) return preset.label;
